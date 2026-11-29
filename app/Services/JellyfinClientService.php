@@ -1,0 +1,379 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\JellyfinApiException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class JellyfinClientService
+{
+    protected string $baseUrl;
+    protected ?string $apiKey;
+    protected ?string $userId;
+    protected string $clientName;
+    protected string $deviceName;
+    protected string $deviceId;
+    protected string $version;
+    protected int $timeout;
+    protected int $retries;
+    protected int $retrySleep;
+
+    public function __construct()
+    {
+        $this->baseUrl = config('jellyfin.url', 'http://localhost:8096');
+        $this->apiKey = config('jellyfin.api_key');
+        $this->userId = config('jellyfin.user_id');
+        $this->clientName = config('jellyfin.client_name', 'VideoTV');
+        $this->deviceName = config('jellyfin.device_name', 'Web');
+        $this->deviceId = config('jellyfin.device_id', 'videotv-web-client-01');
+        $this->version = config('jellyfin.version', '1.0.0');
+        $this->timeout = config('jellyfin.timeout', 15);
+        $this->retries = config('jellyfin.retries', 3);
+        $this->retrySleep = config('jellyfin.retry_sleep', 200);
+    }
+
+    /**
+     * Construye el encabezado de autorización estándar de Jellyfin:
+     * MediaBrowser Client="...", Device="...", DeviceId="...", Version="...", Token="..."
+     */
+    public function buildAuthorizationHeader(?string $token = null): string
+    {
+        $effectiveToken = $token ?: $this->apiKey;
+
+        $parts = [
+            'Client="' . addslashes($this->clientName) . '"',
+            'Device="' . addslashes($this->deviceName) . '"',
+            'DeviceId="' . addslashes($this->deviceId) . '"',
+            'Version="' . addslashes($this->version) . '"',
+        ];
+
+        if (!empty($effectiveToken)) {
+            $parts[] = 'Token="' . addslashes($effectiveToken) . '"';
+        }
+
+        return 'MediaBrowser ' . implode(', ', $parts);
+    }
+
+    /**
+     * Inicializa un cliente HTTP configurado con reintentos, timeout y headers.
+     */
+    protected function client(?string $token = null): PendingRequest
+    {
+        return Http::baseUrl($this->baseUrl)
+            ->timeout($this->timeout)
+            ->retry($this->retries, $this->retrySleep, function ($exception) {
+                return $exception instanceof ConnectionException
+                    || ($exception instanceof \Illuminate\Http\Client\RequestException
+                        && $exception->response?->status() >= 500);
+            }, throw: false)
+            ->withHeaders([
+                'Authorization' => $this->buildAuthorizationHeader($token),
+                'Accept' => 'application/json',
+            ]);
+    }
+
+    /**
+     * Procesa la respuesta HTTP y maneja errores estandarizados.
+     */
+    protected function handleResponse(Response $response, string $action): array
+    {
+        if ($response->successful()) {
+            return $response->json() ?? [];
+        }
+
+        $status = $response->status();
+        $body = $response->json() ?? ['raw' => $response->body()];
+
+        Log::error("[Jellyfin API] Error en {$action}: HTTP {$status}", [
+            'response' => $body,
+            'url' => $response->effectiveUri()?->__toString(),
+        ]);
+
+        throw new JellyfinApiException(
+            "Fallo en {$action} en Jellyfin API (HTTP {$status})",
+            $status,
+            $body
+        );
+    }
+
+    /**
+     * Inicia sesión con usuario y contraseña de Jellyfin.
+     * POST /Users/AuthenticateByName
+     */
+    public function authenticate(string $username, string $password): array
+    {
+        try {
+            $response = $this->client()->post('/Users/AuthenticateByName', [
+                'Username' => $username,
+                'Pw' => $password,
+            ]);
+
+            return $this->handleResponse($response, 'AuthenticateByName');
+        } catch (\Throwable $e) {
+            Log::error("[Jellyfin API] Excepción al autenticar usuario '{$username}': {$e->getMessage()}");
+            throw $e;
+        }
+    }
+
+    /**
+     * Obtiene las bibliotecas multimedia (carpetas virtuales / vistas).
+     * GET /Library/VirtualFolders o GET /Users/{userId}/Views
+     */
+    public function getLibraries(?string $userId = null): array
+    {
+        $targetUserId = $userId ?: $this->userId;
+
+        try {
+            if ($targetUserId) {
+                $response = $this->client()->get("/Users/{$targetUserId}/Views");
+            } else {
+                $response = $this->client()->get('/Library/VirtualFolders');
+            }
+
+            return $this->handleResponse($response, 'getLibraries');
+        } catch (\Throwable $e) {
+            Log::error("[Jellyfin API] Excepción al listar bibliotecas: {$e->getMessage()}");
+            throw $e;
+        }
+    }
+
+    /**
+     * Obtiene el listado de películas o series.
+     * GET /Users/{userId}/Items o GET /Items
+     */
+    public function getItems(array $params = [], ?string $userId = null): array
+    {
+        $targetUserId = $userId ?: $this->userId;
+
+        $defaultParams = [
+            'Recursive' => true,
+            'IncludeItemTypes' => 'Movie,Series',
+            'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,RunTimeTicks,OfficialRating,CommunityRating,Taglines,PrimaryImageAspectRatio',
+            'SortBy' => 'SortName',
+            'SortOrder' => 'Ascending',
+        ];
+
+        $queryParams = array_merge($defaultParams, $params);
+
+        try {
+            $endpoint = $targetUserId ? "/Users/{$targetUserId}/Items" : '/Items';
+            $response = $this->client()->get($endpoint, $queryParams);
+
+            return $this->handleResponse($response, 'getItems');
+        } catch (\Throwable $e) {
+            Log::error("[Jellyfin API] Excepción al obtener ítems: {$e->getMessage()}");
+            throw $e;
+        }
+    }
+
+    /**
+     * Obtiene los metadatos detallados de un ítem por su ID de 32 caracteres.
+     * GET /Users/{userId}/Items/{itemId} o GET /Items/{itemId}
+     */
+    public function getItem(string $itemId, ?string $userId = null): array
+    {
+        $targetUserId = $userId ?: $this->userId;
+
+        try {
+            $endpoint = $targetUserId ? "/Users/{$targetUserId}/Items/{$itemId}" : "/Items/{$itemId}";
+            $response = $this->client()->get($endpoint);
+
+            return $this->handleResponse($response, "getItem({$itemId})");
+        } catch (\Throwable $e) {
+            Log::error("[Jellyfin API] Excepción al obtener ítem {$itemId}: {$e->getMessage()}");
+            throw $e;
+        }
+    }
+
+    /**
+     * Construye la URL para obtener carátulas o imágenes.
+     * GET /Items/{itemId}/Images/{imageType}
+     */
+    public function getImageUrl(string $itemId, string $imageType = 'Primary', array $params = []): string
+    {
+        $url = "{$this->baseUrl}/Items/{$itemId}/Images/{$imageType}";
+
+        if (!empty($params)) {
+            $url .= '?' . http_build_query($params);
+        }
+
+        return $url;
+    }
+
+    /**
+     * URL de carátula principal (Primary poster).
+     */
+    public function getPrimaryImageUrl(string $itemId, array $params = ['quality' => 90, 'maxWidth' => 600]): string
+    {
+        return $this->getImageUrl($itemId, 'Primary', $params);
+    }
+
+    /**
+     * URL de fondo (Backdrop wallpaper).
+     */
+    public function getBackdropImageUrl(string $itemId, array $params = ['quality' => 85, 'maxWidth' => 1920]): string
+    {
+        return $this->getImageUrl($itemId, 'Backdrop', $params);
+    }
+
+    /**
+     * Negocia y obtiene la información de reproducción (PlayBackInfo).
+     * POST /Items/{itemId}/PlaybackInfo
+     */
+    public function getPlaybackInfo(string $itemId, ?string $userId = null, array $deviceProfile = []): array
+    {
+        $targetUserId = $userId ?: $this->userId;
+
+        $defaultProfile = [
+            'MaxStreamingBitrate' => 20000000,
+            'DirectPlayProfiles' => [
+                [
+                    'Container' => 'mp4,mkv,webm',
+                    'Type' => 'Video',
+                    'VideoCodec' => 'h264,hevc,vp9,av1',
+                    'AudioCodec' => 'aac,mp3,opus,flac',
+                ],
+            ],
+            'TranscodingProfiles' => [
+                [
+                    'Container' => 'ts',
+                    'Type' => 'Video',
+                    'VideoCodec' => 'h264',
+                    'AudioCodec' => 'aac',
+                    'Protocol' => 'hls',
+                    'Context' => 'Streaming',
+                ],
+            ],
+        ];
+
+        $payload = [
+            'UserId' => $targetUserId,
+            'DeviceProfile' => !empty($deviceProfile) ? $deviceProfile : $defaultProfile,
+        ];
+
+        try {
+            $response = $this->client()->post("/Items/{$itemId}/PlaybackInfo", $payload);
+
+            return $this->handleResponse($response, "getPlaybackInfo({$itemId})");
+        } catch (\Throwable $e) {
+            Log::error("[Jellyfin API] Excepción en PlaybackInfo para ítem {$itemId}: {$e->getMessage()}");
+            throw $e;
+        }
+    }
+
+    /**
+     * Construye la URL completa del manifiesto maestro HLS (master.m3u8).
+     * GET /Videos/{itemId}/master.m3u8
+     */
+    public function getMasterPlaylistUrl(string $itemId, array $params = []): string
+    {
+        $defaultParams = [
+            'MediaSourceId' => $itemId,
+            'VideoCodec' => 'h264',
+            'AudioCodec' => 'aac',
+            'TranscodingMaxAudioChannels' => 2,
+            'SegmentContainer' => 'ts',
+            'api_key' => $this->apiKey,
+        ];
+
+        $query = http_build_query(array_merge($defaultParams, $params));
+
+        return "{$this->baseUrl}/Videos/{$itemId}/master.m3u8?{$query}";
+    }
+
+    /**
+     * Reporta el progreso de reproducción a Jellyfin.
+     * POST /Sessions/Playing/Progress
+     */
+    public function reportPlaybackProgress(
+        string $itemId,
+        int|float $positionTicks,
+        bool $isPaused = false,
+        ?string $playSessionId = null
+    ): bool {
+        $payload = [
+            'ItemId' => $itemId,
+            'PositionTicks' => (int) $positionTicks,
+            'IsPaused' => $isPaused,
+        ];
+
+        if ($playSessionId) {
+            $payload['PlaySessionId'] = $playSessionId;
+        }
+
+        try {
+            $response = $this->client()->post('/Sessions/Playing/Progress', $payload);
+            return $response->successful();
+        } catch (\Throwable $e) {
+            Log::warning("[Jellyfin API] No se pudo reportar el progreso de {$itemId}: {$e->getMessage()}");
+            return false;
+        }
+    }
+
+    /**
+     * Notifica el inicio de reproducción a Jellyfin.
+     * POST /Sessions/Playing
+     */
+    public function reportPlaybackStart(string $itemId, ?string $playSessionId = null): bool
+    {
+        $payload = [
+            'ItemId' => $itemId,
+        ];
+
+        if ($playSessionId) {
+            $payload['PlaySessionId'] = $playSessionId;
+        }
+
+        try {
+            $response = $this->client()->post('/Sessions/Playing', $payload);
+            return $response->successful();
+        } catch (\Throwable $e) {
+            Log::warning("[Jellyfin API] No se pudo reportar inicio de reproducción de {$itemId}: {$e->getMessage()}");
+            return false;
+        }
+    }
+
+    /**
+     * Notifica que la reproducción se ha detenido.
+     * POST /Sessions/Playing/Stopped
+     */
+    public function reportPlaybackStopped(string $itemId, int|float $positionTicks, ?string $playSessionId = null): bool
+    {
+        $payload = [
+            'ItemId' => $itemId,
+            'PositionTicks' => (int) $positionTicks,
+        ];
+
+        if ($playSessionId) {
+            $payload['PlaySessionId'] = $playSessionId;
+        }
+
+        try {
+            $response = $this->client()->post('/Sessions/Playing/Stopped', $payload);
+            return $response->successful();
+        } catch (\Throwable $e) {
+            Log::warning("[Jellyfin API] No se pudo reportar parada de reproducción de {$itemId}: {$e->getMessage()}");
+            return false;
+        }
+    }
+
+    /**
+     * Dispara el refresco o escaneo de la biblioteca en Jellyfin Server.
+     * POST /Library/Refresh
+     */
+    public function refreshLibrary(): bool
+    {
+        try {
+            $response = $this->client()->post('/Library/Refresh');
+            return $response->successful();
+        } catch (\Throwable $e) {
+            Log::warning("[Jellyfin API] Error al disparar POST /Library/Refresh: {$e->getMessage()}");
+            return false;
+        }
+    }
+}
+

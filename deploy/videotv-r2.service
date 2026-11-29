@@ -1,0 +1,49 @@
+[Unit]
+Description=Rclone VFS FUSE Mount for Cloudflare R2 (VideoTV Media Storage)
+Documentation=man:rclone(1) https://rclone.org/commands/rclone_mount/
+After=network-online.target
+Wants=network-online.target
+# Asegura que el bucket R2 esté completamente montado antes de que Jellyfin o Docker arranquen
+Before=docker.service jellyfin.service
+
+[Service]
+Type=notify
+User=root
+Group=root
+
+# Directorio de montaje local en el host Linux
+Environment=MOUNT_DIR=/mnt/videotv-media
+Environment=RCLONE_REMOTE=r2-remote:videotv-media
+Environment=RCLONE_CONFIG=/etc/rclone/rclone.conf
+
+# Pre-ejecución: Asegurar que el punto de montaje exista y no esté atascado
+ExecStartPre=-/bin/mkdir -p ${MOUNT_DIR}
+ExecStartPre=-/bin/fusermount -u -z ${MOUNT_DIR}
+
+# Comando de montaje optimizado según la especificación de cloud-storage-rclone
+ExecStart=/usr/bin/rclone mount ${RCLONE_REMOTE} ${MOUNT_DIR} \
+    --config=${RCLONE_CONFIG} \
+    --allow-other \
+    --read-only \
+    --vfs-cache-mode full \
+    --vfs-cache-max-size 50G \
+    --vfs-cache-max-age 24h \
+    --vfs-read-chunk-size 16M \
+    --vfs-read-chunk-size-limit 256M \
+    --vfs-read-ahead 32M \
+    --dir-cache-time 72h \
+    --buffer-size 32M \
+    --attr-timeout 1m \
+    --log-level NOTICE \
+    --log-file /var/log/rclone-mount.log
+
+# Desmontaje limpio de FUSE al detener el servicio
+ExecStop=/bin/fusermount -u -z ${MOUNT_DIR}
+
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
