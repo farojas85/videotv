@@ -24,7 +24,6 @@ return new class extends Migration
 
             $table->foreign('jellyfin_item_id')->references('jellyfin_item_id')->on('media_catalog')->cascadeOnDelete();
             $table->unique(['profile_id', 'jellyfin_item_id']);
-            $table->index(['profile_id', 'jellyfin_item_id']);
             $table->index(['profile_id', 'last_watched_at']);
         });
     }

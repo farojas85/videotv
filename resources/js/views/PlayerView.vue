@@ -17,7 +17,7 @@
             @pause="onVideoPause"
             @ended="onVideoEnded"
             @waiting="isBuffering = true"
-            @Playing="isBuffering = false"
+            @playing="isBuffering = false"
             @canplay="isBuffering = false"
             @click.stop="togglePlay"
         ></video>

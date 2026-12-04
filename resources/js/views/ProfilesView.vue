@@ -54,7 +54,7 @@
                     </span>
 
                     <!-- Indicador de PIN -->
-                    <span v-if="profile.pin" class="profile-pin-badge" title="Protegido con PIN">
+                    <span v-if="profile.has_pin" class="profile-pin-badge" title="Protegido con PIN">
                         <i class="fa-solid fa-lock"></i>
                     </span>
 
@@ -69,7 +69,7 @@
                 </div>
                 <div class="small text-secondary" style="font-size: 0.75rem;">
                     Audio: {{ (profile.preferences?.audio_language || 'es').toUpperCase() }}
-                    <span v-if="profile.pin"> · PIN activo</span>
+                    <span v-if="profile.has_pin"> · PIN activo</span>
                 </div>
             </div>
 
@@ -206,9 +206,9 @@
                                             pattern="\d{4}"
                                             maxlength="4"
                                             class="form-control form-control-sm bg-black text-white border-secondary"
-                                            placeholder="Sin PIN (Ej: 1234)"
+                                            :placeholder="editingProfile && editingProfile.has_pin ? 'Nuevo PIN (vacío = mantener)' : 'Sin PIN (Ej: 1234)'"
                                         />
-                                        <div v-if="editingProfile && editingProfile.pin" class="form-check mt-1">
+                                        <div v-if="editingProfile && editingProfile.has_pin" class="form-check mt-1">
                                             <input
                                                 id="clearPinCheck"
                                                 v-model="form.clear_pin"
@@ -341,7 +341,7 @@ async function handleProfileClick(profile) {
     }
 
     // Si tiene PIN configurado, solicitarlo con SweetAlert2
-    if (profile.pin) {
+    if (profile.has_pin) {
         const { value: enteredPin } = await DarkSwal.fire({
             title: `Perfil protegido: ${profile.name}`,
             text: 'Ingresa el PIN de 4 dígitos para acceder',
@@ -396,7 +396,7 @@ function openEditModal(profile) {
     form.name = profile.name;
     form.avatar_url = profile.avatar_url || defaultAvatar(profile.name);
     form.is_kids = !!profile.is_kids;
-    form.pin = profile.pin || '';
+    form.pin = '';
     form.clear_pin = false;
     form.preferences = {
         audio_language: profile.preferences?.audio_language || 'es',

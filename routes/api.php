@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdminMediaUploadController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\StreamController;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 Route::prefix('auth')->group(function () {
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 });
 
 /*
@@ -43,8 +44,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/progress', [StreamController::class, 'updateProgress']);
 
     // Administración y Carga de Medios a Cloudflare R2 (skill cloud-storage-rclone)
-    Route::prefix('admin/media')->group(function () {
-        Route::post('/presigned-upload-url', [\App\Http\Controllers\Api\AdminMediaUploadController::class, 'generatePresignedUrl']);
-        Route::post('/notify-upload-complete', [\App\Http\Controllers\Api\AdminMediaUploadController::class, 'notifyUploadComplete']);
+    Route::prefix('admin/media')->middleware('can:manage-media')->group(function () {
+        Route::post('/presigned-upload-url', [AdminMediaUploadController::class, 'generatePresignedUrl']);
+        Route::post('/notify-upload-complete', [AdminMediaUploadController::class, 'notifyUploadComplete']);
     });
 });

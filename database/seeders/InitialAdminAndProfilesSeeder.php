@@ -16,12 +16,13 @@ class InitialAdminAndProfilesSeeder extends Seeder
     public function run(): void
     {
         // 1. Usuario Administrador Principal
-        $admin = User::firstOrCreate(
+        $admin = User::updateOrCreate(
             ['email' => 'admin@videotv.app'],
             [
                 'name' => 'Admin VideoTV',
                 'password' => Hash::make('admin123456'),
                 'subscription_status' => 'active',
+                'is_admin' => true,
                 'settings' => [
                     'theme' => 'dark',
                     'billing_cycle' => 'monthly',

@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MyList;
-use App\Models\Profile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 class ProfileController extends Controller
 {
@@ -36,7 +36,7 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        if (!$user->canCreateProfile()) {
+        if (! $user->canCreateProfile()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Has alcanzado el límite máximo de 5 perfiles por cuenta.',
@@ -56,9 +56,9 @@ class ProfileController extends Controller
 
         $profile = $user->profiles()->create([
             'name' => $validated['name'],
-            'avatar_url' => !empty($validated['avatar_url']) ? $validated['avatar_url'] : $defaultAvatar,
+            'avatar_url' => ! empty($validated['avatar_url']) ? $validated['avatar_url'] : $defaultAvatar,
             'is_kids' => $validated['is_kids'] ?? false,
-            'pin' => !empty($validated['pin']) ? $validated['pin'] : null,
+            'pin' => ! empty($validated['pin']) ? $validated['pin'] : null,
             'preferences' => $validated['preferences'] ?? [
                 'audio_language' => 'es',
                 'subtitle_language' => 'es',
@@ -83,7 +83,7 @@ class ProfileController extends Controller
         $user = $request->user();
         $profile = $user->profiles()->where('id', $id)->first();
 
-        if (!$profile) {
+        if (! $profile) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Perfil no encontrado o no pertenece a tu cuenta.',
@@ -100,9 +100,9 @@ class ProfileController extends Controller
         ]);
 
         $pinValue = $profile->pin;
-        if (!empty($validated['clear_pin'])) {
+        if (! empty($validated['clear_pin'])) {
             $pinValue = null;
-        } elseif (array_key_exists('pin', $validated) && !empty($validated['pin'])) {
+        } elseif (array_key_exists('pin', $validated) && ! empty($validated['pin'])) {
             $pinValue = $validated['pin'];
         }
 
@@ -140,7 +140,7 @@ class ProfileController extends Controller
 
         $profile = $user->profiles()->where('id', $id)->first();
 
-        if (!$profile) {
+        if (! $profile) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Perfil no encontrado.',
@@ -167,14 +167,14 @@ class ProfileController extends Controller
 
         $profile = $request->user()->profiles()->where('id', $id)->first();
 
-        if (!$profile) {
+        if (! $profile) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Perfil no encontrado.',
             ], 404);
         }
 
-        if ($profile->pin && $profile->pin !== $validated['pin']) {
+        if ($profile->pin && ! Hash::check($validated['pin'], $profile->pin)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'PIN incorrecto.',
@@ -200,7 +200,7 @@ class ProfileController extends Controller
 
         $profile = $request->user()->profiles()->where('id', $validated['profile_id'])->first();
 
-        if (!$profile) {
+        if (! $profile) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'El perfil no pertenece al usuario autenticado.',

@@ -12,6 +12,13 @@ use Illuminate\Support\Facades\Log;
 
 class StreamController extends Controller
 {
+    /**
+     * Clasificaciones permitidas para perfiles infantiles (Kids).
+     *
+     * @var list<string>
+     */
+    protected const KIDS_ALLOWED_RATINGS = ['G', 'TV-Y', 'TV-Y7', 'TV-G', 'PG'];
+
     public function __construct(
         protected JellyfinClientService $jellyfin
     ) {}
@@ -41,10 +48,9 @@ class StreamController extends Controller
 
         // Si es perfil infantil, restringir por clasificación familiar
         if ($isKids) {
-            $kidsRatings = ['G', 'TV-Y', 'TV-Y7', 'TV-G', 'PG'];
-            $query->where(function ($q) use ($kidsRatings) {
-                $q->whereIn('rating', $kidsRatings)
-                  ->orWhereNull('rating');
+            $query->where(function ($q) {
+                $q->whereIn('rating', self::KIDS_ALLOWED_RATINGS)
+                    ->orWhereNull('rating');
             });
         }
 
@@ -164,17 +170,16 @@ class StreamController extends Controller
 
         $media = MediaCatalog::where('jellyfin_item_id', $itemId)->first();
 
-        if (!$media) {
+        if (! $media) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Contenido no encontrado en el catálogo local.',
             ], 404);
         }
 
-        // Si es perfil kids, validar permiso de edad
+        // Si es perfil kids, validar permiso de edad con la misma lista blanca que home()
         if ($profile && $profile->is_kids) {
-            $adultRatings = ['R', 'NC-17', 'TV-MA', '18+'];
-            if (in_array($media->rating, $adultRatings)) {
+            if ($media->rating !== null && ! in_array($media->rating, self::KIDS_ALLOWED_RATINGS, true)) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Contenido bloqueado por el filtro de control parental infantil.',
@@ -196,9 +201,9 @@ class StreamController extends Controller
 
         // Extraer pistas de la respuesta de Jellyfin o de los metadatos cacheados
         $mediaSources = $playbackInfo['MediaSources'] ?? ($media->metadata['MediaSources'] ?? []);
-        $primarySource = !empty($mediaSources) ? $mediaSources[0] : null;
+        $primarySource = ! empty($mediaSources) ? $mediaSources[0] : null;
 
-        if ($primarySource && !empty($primarySource['MediaStreams'])) {
+        if ($primarySource && ! empty($primarySource['MediaStreams'])) {
             foreach ($primarySource['MediaStreams'] as $stream) {
                 $type = $stream['Type'] ?? null;
                 if ($type === 'Audio') {
@@ -221,7 +226,7 @@ class StreamController extends Controller
                         'delivery_url' => isset($stream['DeliveryUrl'])
                             ? (str_starts_with($stream['DeliveryUrl'], 'http')
                                 ? $stream['DeliveryUrl']
-                                : config('jellyfin.url') . $stream['DeliveryUrl'])
+                                : config('jellyfin.url').$stream['DeliveryUrl'])
                             : null,
                     ];
                 }
@@ -257,7 +262,7 @@ class StreamController extends Controller
         if ($nextEpisodeId) {
             $nextItem = MediaCatalog::where('jellyfin_item_id', $nextEpisodeId)->first();
         }
-        if (!$nextItem) {
+        if (! $nextItem) {
             $nextItem = MediaCatalog::where('jellyfin_item_id', '!=', $itemId)
                 ->where('type', $media->type)
                 ->first()
@@ -324,7 +329,7 @@ class StreamController extends Controller
         $user = $request->user();
 
         $profile = $user->profiles()->where('id', $validated['profile_id'])->first();
-        if (!$profile) {
+        if (! $profile) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'El perfil indicado no pertenece a la cuenta autenticada.',

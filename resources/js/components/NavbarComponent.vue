@@ -123,7 +123,7 @@
                             />
                             <span class="small">{{ profile.name }}</span>
                             <span v-if="profile.is_kids" class="badge bg-info text-dark ms-auto" style="font-size: 0.62rem;">KIDS</span>
-                            <i v-if="profile.pin" class="fa-solid fa-lock text-warning ms-auto small"></i>
+                            <i v-if="profile.has_pin" class="fa-solid fa-lock text-warning ms-auto small"></i>
                         </a>
                     </li>
                     <li><hr class="dropdown-divider border-secondary border-opacity-25" /></li>
@@ -177,7 +177,7 @@ function onWindowScroll() {
 async function handleSwitchProfile(profile) {
     if (profile.id === authStore.activeProfile?.id) return;
 
-    if (profile.pin) {
+    if (profile.has_pin) {
         const { value: enteredPin } = await DarkSwal.fire({
             title: `Perfil protegido: ${profile.name}`,
             text: 'Introduce el PIN de 4 dígitos de este perfil',

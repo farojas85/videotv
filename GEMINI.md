@@ -8,17 +8,17 @@
 ## 2. Pila Tecnológica (Tech Stack)
 
 ### Backend
-- **Framework:** Laravel 11 (PHP 8.3+)
+- **Framework:** Laravel 13 (PHP 8.4+)
 - **Patrón Arquitectónico:** API RESTful / Clean Architecture (Servicios, Repositorios, DTOs)
 - **Cola y Trabajos Asíncronos:** Redis / Laravel Queues para sincronización de catálogo y procesamiento de eventos
 
 ### Base de Datos Principal
 - **Motor:** PostgreSQL 16
 - **Responsabilidad:**
-  - Gestión de usuarios y autenticación.
-  - Gestión de perfiles multi-usuario (estilo Netflix).
-  - Lista personal ("Mi Lista" / Watchlist) por perfil.
-  - Progreso de reproducción (`playback_progress`) por perfil e ítem.
+  - Gestión de usuarios y autenticación (Sanctum con `uuidMorphs`).
+  - Gestión de perfiles multi-usuario (estilo Netflix, PIN hasheado).
+  - Lista personal ("Mi Lista" / `my_list`) por perfil.
+  - Progreso de reproducción (`watch_history`) por perfil e ítem.
   - Caché estructurado del catálogo multimedia (`media_catalog`).
 - **Convenciones y Estándares de Datos:**
   - **Identificadores (IDs):** UUID v4 para tablas de usuarios, perfiles, listas y progreso.

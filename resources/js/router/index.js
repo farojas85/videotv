@@ -40,4 +40,18 @@ const router = createRouter({
     },
 });
 
+router.beforeEach((to) => {
+    const hasToken = !!localStorage.getItem('videotv_token');
+
+    if (to.name !== 'login' && !hasToken && !import.meta.env.DEV) {
+        return { name: 'login' };
+    }
+
+    if (to.name === 'login' && hasToken) {
+        return { name: 'profiles' };
+    }
+
+    return true;
+});
+
 export default router;

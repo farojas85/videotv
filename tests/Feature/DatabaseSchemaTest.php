@@ -4,11 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\MediaCatalog;
 use App\Models\MyList;
-use App\Models\Profile;
 use App\Models\User;
 use App\Models\WatchHistory;
 use Database\Seeders\InitialAdminAndProfilesSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class DatabaseSchemaTest extends TestCase
@@ -38,7 +38,8 @@ class DatabaseSchemaTest extends TestCase
         $kids = $profiles->firstWhere('name', 'Kids');
         $this->assertNotNull($kids);
         $this->assertTrue($kids->is_kids);
-        $this->assertEquals('1234', $kids->pin);
+        $this->assertTrue($kids->has_pin);
+        $this->assertTrue(Hash::check('1234', (string) $kids->pin));
         $this->assertIsArray($kids->preferences);
 
         // Relaciones con MediaCatalog

@@ -30,11 +30,13 @@ export const useAuthStore = defineStore('auth', () => {
 
     async function ensureAuthenticated() {
         if (!token.value) {
-            // Auto-login con la cuenta administrativa seed inicial para acceso inmediato
-            try {
-                await login('admin@videotv.app', 'admin123456');
-            } catch {
-                // Si falla, el router redirigirá a /login
+            // Auto-login demo permitido únicamente en entorno de desarrollo local
+            if (import.meta.env.DEV) {
+                try {
+                    await login('admin@videotv.app', 'admin123456');
+                } catch {
+                    // Si falla, el router redirigirá a /login
+                }
             }
             return;
         }
@@ -45,7 +47,9 @@ export const useAuthStore = defineStore('auth', () => {
             } catch (error) {
                 if (error.response?.status === 401) {
                     clearSession();
-                    await login('admin@videotv.app', 'admin123456');
+                    if (import.meta.env.DEV) {
+                        await login('admin@videotv.app', 'admin123456');
+                    }
                 }
             }
         }

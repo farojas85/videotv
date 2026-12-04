@@ -182,7 +182,7 @@
                             v-for="genreGroup in catalogStore.genres"
                             :key="genreGroup.genre"
                             :title="genreGroup.genre"
-                            icon="fa-solid fa-Compass"
+                            icon="fa-solid fa-compass"
                             :items="genreGroup.items"
                             @play-media="playMedia"
                             @select-media="openMediaDetails"

@@ -82,4 +82,37 @@ class AdminMediaUploadTest extends TestCase
             return str_contains($request->url(), '/Library/Refresh');
         });
     }
+
+    public function test_sanitizes_invalid_path_characters_in_movie_title(): void
+    {
+        $response = $this->actingAs($this->user)->postJson('/api/admin/media/presigned-upload-url', [
+            'type' => 'movie',
+            'title' => 'Spider-Man: No Way/Home?',
+            'year' => 2021,
+            'filename' => 'spider.mkv',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('target_path', 'movies/Spider-Man No WayHome (2021)/Spider-Man No WayHome (2021).mkv');
+    }
+
+    public function test_rejects_non_admin_user_for_media_upload_endpoints(): void
+    {
+        $regularUser = User::factory()->create(['is_admin' => false]);
+
+        $this->actingAs($regularUser)
+            ->postJson('/api/admin/media/presigned-upload-url', [
+                'type' => 'movie',
+                'title' => 'Inception',
+                'year' => 2010,
+                'filename' => 'Inception.mkv',
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($regularUser)
+            ->postJson('/api/admin/media/notify-upload-complete', [
+                'target_path' => 'movies/Inception (2010)/Inception (2010).mkv',
+            ])
+            ->assertStatus(403);
+    }
 }

@@ -4,7 +4,7 @@
   <img src="https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?auto=format&fit=crop&w=1200&q=80" width="100%" alt="VideoTV Banner" style="border-radius: 12px; max-height: 380px; object-fit: cover;" />
 </p>
 
-**VideoTV** es una plataforma de streaming multimedia de alto rendimiento inspirada en Netflix. Diseñada para operar en servidores VPS y nubes privadas, combina un backend en **Laravel 11**, base de datos relacional **PostgreSQL 16**, motor multimedia **Jellyfin Server** (vía API REST sin tocar su SQLite interno), almacenamiento ilimitado sin costos de egreso en **Cloudflare R2** montado con **rclone VFS cache**, y una interfaz moderna en **Vue 3 (Composition API)** con streaming adaptativo mediante **HLS.js**.
+**VideoTV** es una plataforma de streaming multimedia de alto rendimiento inspirada en Netflix. Diseñada para operar en servidores VPS y nubes privadas, combina un backend en **Laravel 13 (PHP 8.4+)**, base de datos relacional **PostgreSQL 16**, motor multimedia **Jellyfin Server** (vía API REST sin tocar su SQLite interno), almacenamiento ilimitado sin costos de egreso en **Cloudflare R2** montado con **rclone VFS cache**, y una interfaz moderna en **Vue 3 (Composition API)** con streaming adaptativo mediante **HLS.js**.
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Capa | Tecnología | Descripción |
 | :--- | :--- | :--- |
-| **Backend** | PHP 8.3+ / Laravel 11 | API RESTful, Clean Architecture, Sanctum, Jobs |
+| **Backend** | PHP 8.4+ / Laravel 13 | API RESTful, Clean Architecture, Sanctum, Jobs |
 | **Base de Datos** | PostgreSQL 16 | UUIDs v4, columnas `JSONB` para preferencias y metadatos |
 | **Motor Multimedia** | Jellyfin Server | Transcodificación HLS y metadatos vía API REST oficial |
 | **Almacenamiento** | Cloudflare R2 | Object Storage S3 compatible (0$ egress fees) |
@@ -51,7 +51,7 @@
 ## 📋 Requisitos Previos
 
 En tu VPS (recomendado Ubuntu 22.04 LTS o 24.04 LTS):
-- **Docker** y **Docker Compose v2** (o PHP 8.3+, Composer, Node.js 20+ y PostgreSQL 16).
+- **Docker** y **Docker Compose v2** (o PHP 8.4+, Composer, Node.js 20+ y PostgreSQL 16).
 - **Rclone** instalado (`curl https://rclone.org/install.sh | sudo bash`).
 - Un bucket creado en **Cloudflare R2** (ejemplo: `videotv-media`) junto con un API Token R2 con permisos de lectura y escritura.
 
@@ -111,7 +111,7 @@ sudo mkdir -p /mnt/videotv-media
 ```
 
 ### Paso 3: Instalar y habilitar el servicio Systemd
-El repositorio incluye el archivo preconfigurado [deploy/videotv-r2.service](file:///c:/Users/crist/Desktop/proyectos/videotv/deploy/videotv-r2.service):
+El repositorio incluye el archivo preconfigurado `deploy/videotv-r2.service`:
 
 ```bash
 sudo cp deploy/videotv-r2.service /etc/systemd/system/videotv-r2.service
@@ -149,7 +149,7 @@ ls -la /mnt/videotv-media
 
 ## 🚀 Despliegue en el VPS con Docker Compose
 
-El método más rápido y recomendado para desplegar en tu VPS es usar el stack incluido en [deploy/docker-compose.yml](file:///c:/Users/crist/Desktop/proyectos/videotv/deploy/docker-compose.yml).
+El método más rápido y recomendado para desplegar en tu VPS es usar el stack incluido en `deploy/docker-compose.yml`.
 
 ### 1. Clonar el repositorio en el VPS
 ```bash
@@ -174,7 +174,7 @@ docker compose up -d --build
 Esto iniciará:
 - **`videotv-postgres`:** PostgreSQL 16 expuesto internamente en el puerto 5432.
 - **`videotv-jellyfin`:** Jellyfin Server expuesto en el puerto 8096, con `/mnt/videotv-media` montado en `/media:ro`.
-- **`videotv-app`:** PHP 8.3-FPM con la aplicación Laravel.
+- **`videotv-app`:** PHP 8.4-FPM con la aplicación Laravel 13.
 - **`videotv-nginx`:** Nginx atendiendo peticiones HTTP/HTTPS en el puerto 80/443.
 
 ### 4. Inicializar la base de datos y llaves

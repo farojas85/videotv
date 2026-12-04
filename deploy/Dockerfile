@@ -1,4 +1,4 @@
-FROM php:8.3-fpm-alpine
+FROM php:8.4-fpm-alpine
 
 # Instalar dependencias del sistema y extensiones de PHP necesarias para PostgreSQL y Cloudflare R2
 RUN apk add --no-cache \
@@ -16,6 +16,7 @@ RUN apk add --no-cache \
     zip \
     bcmath \
     intl \
+    pcntl \
     opcache
 
 # Instalar Composer

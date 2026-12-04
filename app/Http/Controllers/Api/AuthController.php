@@ -24,7 +24,7 @@ class AuthController extends Controller
 
         $user = User::where('email', $validated['email'])->first();
 
-        if (!$user || !Hash::check($validated['password'], $user->password)) {
+        if (! $user || ! Hash::check($validated['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['Las credenciales proporcionadas son incorrectas.'],
             ]);
@@ -40,9 +40,10 @@ class AuthController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'subscription_status' => $user->subscription_status,
+                'is_admin' => (bool) $user->is_admin,
                 'settings' => $user->settings,
             ],
-            'profiles' => $user->profiles()->get(['id', 'name', 'avatar_url', 'is_kids', 'preferences']),
+            'profiles' => $user->profiles()->get(['id', 'name', 'avatar_url', 'is_kids', 'pin', 'preferences']),
         ]);
     }
 
@@ -61,6 +62,7 @@ class AuthController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'subscription_status' => $user->subscription_status,
+                'is_admin' => (bool) $user->is_admin,
                 'settings' => $user->settings,
             ],
             'profiles' => $user->profiles()->get(),
@@ -73,7 +75,11 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $token = $request->user()?->currentAccessToken();
+
+        if ($token && method_exists($token, 'delete')) {
+            $token->delete();
+        }
 
         return response()->json([
             'status' => 'success',

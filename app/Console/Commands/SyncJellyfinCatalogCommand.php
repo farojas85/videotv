@@ -32,16 +32,22 @@ class SyncJellyfinCatalogCommand extends Command
 
         $typeFilter = $this->option('type');
         $limit = $this->option('limit') ? (int) $this->option('limit') : null;
+        $force = (bool) $this->option('force');
 
         $params = [
             'Recursive' => true,
             'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,RunTimeTicks,OfficialRating,CommunityRating,Taglines,PrimaryImageAspectRatio',
         ];
 
+        if ($force) {
+            $this->comment('🔁 Modo --force activo: se sobrescribirán todos los metadatos existentes.');
+        }
+
         if ($typeFilter) {
             $normalizedType = ucfirst(strtolower($typeFilter));
-            if (!in_array($normalizedType, ['Movie', 'Series'])) {
+            if (! in_array($normalizedType, ['Movie', 'Series'])) {
                 $this->error("❌ Tipo inválido: '{$typeFilter}'. Use 'Movie' o 'Series'.");
+
                 return self::FAILURE;
             }
             $params['IncludeItemTypes'] = $normalizedType;
@@ -63,6 +69,7 @@ class SyncJellyfinCatalogCommand extends Command
 
             if (empty($items)) {
                 $this->warn('⚠️ No se encontraron elementos en Jellyfin para sincronizar.');
+
                 return self::SUCCESS;
             }
 
@@ -74,8 +81,9 @@ class SyncJellyfinCatalogCommand extends Command
 
             foreach ($items as $item) {
                 $itemId = $item['Id'] ?? null;
-                if (!$itemId) {
+                if (! $itemId) {
                     $bar->advance();
+
                     continue;
                 }
 
@@ -143,7 +151,7 @@ class SyncJellyfinCatalogCommand extends Command
                 );
             }
 
-            $this->info("✅ ¡Sincronización completada! " . count($recordsToUpsert) . " registros actualizados o insertados en media_catalog.");
+            $this->info('✅ ¡Sincronización completada! '.count($recordsToUpsert).' registros actualizados o insertados en media_catalog.');
 
             // Mostrar resumen estadístico
             $moviesCount = MediaCatalog::where('type', 'Movie')->count();
@@ -160,7 +168,7 @@ class SyncJellyfinCatalogCommand extends Command
 
             return self::SUCCESS;
         } catch (\Throwable $e) {
-            $this->error('❌ Ocurrió un error al sincronizar con Jellyfin: ' . $e->getMessage());
+            $this->error('❌ Ocurrió un error al sincronizar con Jellyfin: '.$e->getMessage());
             Log::error("[SyncJellyfinCatalog] Error de sincronización: {$e->getMessage()}", [
                 'trace' => $e->getTraceAsString(),
             ]);

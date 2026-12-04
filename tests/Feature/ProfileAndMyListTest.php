@@ -43,7 +43,8 @@ class ProfileAndMyListTest extends TestCase
 
         $createResponse->assertStatus(201)
             ->assertJsonPath('data.name', 'Sala Cine 4K')
-            ->assertJsonPath('data.pin', '9876')
+            ->assertJsonPath('data.has_pin', true)
+            ->assertJsonMissingPath('data.pin')
             ->assertJsonPath('data.preferences.audio_language', 'en');
 
         $newProfileId = $createResponse->json('data.id');

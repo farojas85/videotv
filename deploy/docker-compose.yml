@@ -40,7 +40,7 @@ services:
     networks:
       - videotv-net
 
-  # Backend Laravel 11 (PHP 8.3-FPM + Extensiones PostgreSQL & AWS S3/R2)
+  # Backend Laravel 13 (PHP 8.4-FPM + Extensiones PostgreSQL & AWS S3/R2)
   app:
     build:
       context: ..

@@ -9,6 +9,7 @@ use App\Models\WatchHistory;
 use App\Services\JellyfinClientService;
 use Database\Seeders\InitialAdminAndProfilesSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -17,8 +18,11 @@ class JellyfinAndStreamTest extends TestCase
     use RefreshDatabase;
 
     protected User $user;
+
     protected Profile $adultProfile;
+
     protected Profile $kidsProfile;
+
     protected MediaCatalog $movie;
 
     protected function setUp(): void
@@ -98,7 +102,7 @@ class JellyfinAndStreamTest extends TestCase
             ], 200),
         ]);
 
-        $exitCode = \Illuminate\Support\Facades\Artisan::call('videotv:sync-catalog');
+        $exitCode = Artisan::call('videotv:sync-catalog');
         $this->assertEquals(0, $exitCode);
 
         // Verificar inserción en PostgreSQL
@@ -228,5 +232,15 @@ class JellyfinAndStreamTest extends TestCase
             ->postJson('/api/progress', $payload);
 
         $response->assertStatus(403);
+    }
+
+    public function test_kids_profile_blocks_pg13_and_tv14_direct_stream_access(): void
+    {
+        $pg13Movie = MediaCatalog::where('rating', 'PG-13')->firstOrFail();
+
+        $this->actingAs($this->user)
+            ->withHeader('X-Profile-Id', $this->kidsProfile->id)
+            ->getJson("/api/stream/{$pg13Movie->jellyfin_item_id}")
+            ->assertStatus(403);
     }
 }

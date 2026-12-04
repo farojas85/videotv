@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -22,12 +23,35 @@ class Profile extends Model
         'preferences',
     ];
 
+    /**
+     * @var list<string>
+     */
+    protected $hidden = [
+        'pin',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    protected $appends = [
+        'has_pin',
+    ];
+
     protected function casts(): array
     {
         return [
             'is_kids' => 'boolean',
+            'pin' => 'hashed',
             'preferences' => 'array',
         ];
+    }
+
+    /**
+     * Indica si el perfil cuenta con un PIN de control parental configurado sin exponer su valor.
+     */
+    protected function hasPin(): Attribute
+    {
+        return Attribute::get(fn (): bool => ! empty($this->attributes['pin'] ?? null));
     }
 
     /**

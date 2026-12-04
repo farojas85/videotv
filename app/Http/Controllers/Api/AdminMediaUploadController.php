@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\JellyfinClientService;
+use Aws\S3\S3Client;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -47,7 +48,7 @@ class AdminMediaUploadController extends Controller
             : 'movie';
 
         // Sanitizar título eliminando caracteres no válidos para rutas de archivos
-        $sanitizedTitle = preg_replace('[/\\:*?"<>|]', '', trim($validated['title']));
+        $sanitizedTitle = (string) preg_replace('/[\/\\\\:*?"<>|]/', '', trim($validated['title']));
         $year = $validated['year'];
         $extension = pathinfo($validated['filename'], PATHINFO_EXTENSION) ?: 'mkv';
         $contentType = $validated['content_type'] ?? $this->detectMimeType($extension);
@@ -71,7 +72,7 @@ class AdminMediaUploadController extends Controller
             $seasonFolder = "Season {$seasonNumber}";
 
             $epCode = "S{$seasonNumber}E{$episodeNumber}";
-            $episodeTitle = !empty($validated['episode_title']) ? ' - ' . trim($validated['episode_title']) : '';
+            $episodeTitle = ! empty($validated['episode_title']) ? ' - '.trim($validated['episode_title']) : '';
             $finalFileName = "{$sanitizedTitle} - {$epCode}{$episodeTitle}.{$extension}";
 
             $targetPath = "shows/{$folderName}/{$seasonFolder}/{$finalFileName}";
@@ -82,7 +83,7 @@ class AdminMediaUploadController extends Controller
             $bucket = config('filesystems.disks.r2.bucket', 'videotv-media');
 
             // Obtener el cliente S3 subyacente para generar la Presigned URL PUT
-            /** @var \Aws\S3\S3Client $s3Client */
+            /** @var S3Client $s3Client */
             $s3Client = $disk->getClient();
 
             $command = $s3Client->getCommand('PutObject', [
@@ -117,7 +118,14 @@ class AdminMediaUploadController extends Controller
         } catch (\Throwable $e) {
             Log::error("[PresignedUpload] Error al generar Presigned URL para R2: {$e->getMessage()}");
 
-            // Si las credenciales de R2 aún no están en .env en local, devolver URL simulada para testing
+            if (! app()->environment(['local', 'testing'])) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'No se pudo generar la URL prefirmada de carga en Cloudflare R2.',
+                ], 503);
+            }
+
+            // En entornos locales o de pruebas sin credenciales R2, devolver URL simulada
             $fallbackUrl = "https://r2-upload-placeholder.cloudflarestorage.com/{$targetPath}?expires={$expiresMinutes}";
 
             return response()->json([
