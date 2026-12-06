@@ -35,8 +35,8 @@ class SyncJellyfinCatalogCommand extends Command
         $force = (bool) $this->option('force');
 
         $params = [
-            'Recursive' => true,
-            'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,RunTimeTicks,OfficialRating,CommunityRating,Taglines,PrimaryImageAspectRatio',
+            'Recursive' => 'true',
+            'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,Taglines,PrimaryImageAspectRatio',
         ];
 
         if ($force) {

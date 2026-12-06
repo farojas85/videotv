@@ -105,6 +105,14 @@ class JellyfinAndStreamTest extends TestCase
         $exitCode = Artisan::call('videotv:sync-catalog');
         $this->assertEquals(0, $exitCode);
 
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), 'Recursive=true')
+                && ! str_contains($request->url(), 'Recursive=1')
+                && ! str_contains($request->url(), 'RunTimeTicks')
+                && ! str_contains($request->url(), 'OfficialRating')
+                && ! str_contains($request->url(), 'CommunityRating');
+        });
+
         // Verificar inserción en PostgreSQL
         $interstellar = MediaCatalog::find('b1b2c3d4e5f67890123456789abcdef1');
         $this->assertNotNull($interstellar);

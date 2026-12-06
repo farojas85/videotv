@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\JellyfinApiException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -12,14 +13,23 @@ use Illuminate\Support\Facades\Log;
 class JellyfinClientService
 {
     protected string $baseUrl;
+
     protected ?string $apiKey;
+
     protected ?string $userId;
+
     protected string $clientName;
+
     protected string $deviceName;
+
     protected string $deviceId;
+
     protected string $version;
+
     protected int $timeout;
+
     protected int $retries;
+
     protected int $retrySleep;
 
     public function __construct()
@@ -45,17 +55,17 @@ class JellyfinClientService
         $effectiveToken = $token ?: $this->apiKey;
 
         $parts = [
-            'Client="' . addslashes($this->clientName) . '"',
-            'Device="' . addslashes($this->deviceName) . '"',
-            'DeviceId="' . addslashes($this->deviceId) . '"',
-            'Version="' . addslashes($this->version) . '"',
+            'Client="'.addslashes($this->clientName).'"',
+            'Device="'.addslashes($this->deviceName).'"',
+            'DeviceId="'.addslashes($this->deviceId).'"',
+            'Version="'.addslashes($this->version).'"',
         ];
 
-        if (!empty($effectiveToken)) {
-            $parts[] = 'Token="' . addslashes($effectiveToken) . '"';
+        if (! empty($effectiveToken)) {
+            $parts[] = 'Token="'.addslashes($effectiveToken).'"';
         }
 
-        return 'MediaBrowser ' . implode(', ', $parts);
+        return 'MediaBrowser '.implode(', ', $parts);
     }
 
     /**
@@ -67,7 +77,7 @@ class JellyfinClientService
             ->timeout($this->timeout)
             ->retry($this->retries, $this->retrySleep, function ($exception) {
                 return $exception instanceof ConnectionException
-                    || ($exception instanceof \Illuminate\Http\Client\RequestException
+                    || ($exception instanceof RequestException
                         && $exception->response?->status() >= 500);
             }, throw: false)
             ->withHeaders([
@@ -150,14 +160,17 @@ class JellyfinClientService
         $targetUserId = $userId ?: $this->userId;
 
         $defaultParams = [
-            'Recursive' => true,
+            'Recursive' => 'true',
             'IncludeItemTypes' => 'Movie,Series',
-            'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,RunTimeTicks,OfficialRating,CommunityRating,Taglines,PrimaryImageAspectRatio',
+            'Fields' => 'Overview,Genres,Studios,MediaSources,Path,DateCreated,Taglines,PrimaryImageAspectRatio',
             'SortBy' => 'SortName',
             'SortOrder' => 'Ascending',
         ];
 
-        $queryParams = array_merge($defaultParams, $params);
+        $queryParams = array_map(
+            static fn ($value) => is_bool($value) ? ($value ? 'true' : 'false') : $value,
+            array_merge($defaultParams, $params)
+        );
 
         try {
             $endpoint = $targetUserId ? "/Users/{$targetUserId}/Items" : '/Items';
@@ -197,8 +210,8 @@ class JellyfinClientService
     {
         $url = "{$this->baseUrl}/Items/{$itemId}/Images/{$imageType}";
 
-        if (!empty($params)) {
-            $url .= '?' . http_build_query($params);
+        if (! empty($params)) {
+            $url .= '?'.http_build_query($params);
         }
 
         return $url;
@@ -252,7 +265,7 @@ class JellyfinClientService
 
         $payload = [
             'UserId' => $targetUserId,
-            'DeviceProfile' => !empty($deviceProfile) ? $deviceProfile : $defaultProfile,
+            'DeviceProfile' => ! empty($deviceProfile) ? $deviceProfile : $defaultProfile,
         ];
 
         try {
@@ -307,9 +320,11 @@ class JellyfinClientService
 
         try {
             $response = $this->client()->post('/Sessions/Playing/Progress', $payload);
+
             return $response->successful();
         } catch (\Throwable $e) {
             Log::warning("[Jellyfin API] No se pudo reportar el progreso de {$itemId}: {$e->getMessage()}");
+
             return false;
         }
     }
@@ -330,9 +345,11 @@ class JellyfinClientService
 
         try {
             $response = $this->client()->post('/Sessions/Playing', $payload);
+
             return $response->successful();
         } catch (\Throwable $e) {
             Log::warning("[Jellyfin API] No se pudo reportar inicio de reproducción de {$itemId}: {$e->getMessage()}");
+
             return false;
         }
     }
@@ -354,9 +371,11 @@ class JellyfinClientService
 
         try {
             $response = $this->client()->post('/Sessions/Playing/Stopped', $payload);
+
             return $response->successful();
         } catch (\Throwable $e) {
             Log::warning("[Jellyfin API] No se pudo reportar parada de reproducción de {$itemId}: {$e->getMessage()}");
+
             return false;
         }
     }
@@ -369,11 +388,12 @@ class JellyfinClientService
     {
         try {
             $response = $this->client()->post('/Library/Refresh');
+
             return $response->successful();
         } catch (\Throwable $e) {
             Log::warning("[Jellyfin API] Error al disparar POST /Library/Refresh: {$e->getMessage()}");
+
             return false;
         }
     }
 }
-
