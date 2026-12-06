@@ -126,6 +126,45 @@ class JellyfinAndStreamTest extends TestCase
         $this->assertEquals('Series', $series->type);
     }
 
+    public function test_sync_catalog_handles_items_without_official_or_community_rating(): void
+    {
+        Http::fake([
+            '*/Items*' => Http::response([
+                'TotalRecordCount' => 2,
+                'Items' => [
+                    [
+                        'Id' => 'd1b2c3d4e5f67890123456789abcdef3',
+                        'Name' => 'The Mask The Animated Series',
+                        'ProductionYear' => 2026,
+                        'Type' => 'Series',
+                    ],
+                    [
+                        'Id' => 'e1b2c3d4e5f67890123456789abcdef4',
+                        'Name' => 'Indie Film',
+                        'ProductionYear' => 2025,
+                        'CommunityRating' => 8.1,
+                        'Type' => 'Movie',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $exitCode = Artisan::call('videotv:sync-catalog');
+        $this->assertEquals(0, $exitCode);
+
+        $unratedSeries = MediaCatalog::find('d1b2c3d4e5f67890123456789abcdef3');
+        $this->assertNotNull($unratedSeries);
+        $this->assertNull($unratedSeries->rating);
+        $this->assertEquals([], $unratedSeries->genres);
+        $this->assertNull($unratedSeries->metadata['OfficialRating']);
+        $this->assertNull($unratedSeries->metadata['CommunityRating']);
+
+        $communityRatedMovie = MediaCatalog::find('e1b2c3d4e5f67890123456789abcdef4');
+        $this->assertNotNull($communityRatedMovie);
+        $this->assertEquals('8.1', $communityRatedMovie->rating);
+        $this->assertEquals(8.1, $communityRatedMovie->metadata['CommunityRating']);
+    }
+
     public function test_home_endpoint_returns_grouped_catalog_and_respects_profile(): void
     {
         $response = $this->actingAs($this->user)

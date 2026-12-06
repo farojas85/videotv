@@ -88,14 +88,18 @@ class SyncJellyfinCatalogCommand extends Command
                 }
 
                 $itemType = $item['Type'] ?? 'Movie';
-                $genres = $item['Genres'] ?? [];
+                $genres = is_array($item['Genres'] ?? null) ? $item['Genres'] : [];
                 $year = $item['ProductionYear'] ?? null;
-                $rating = $item['OfficialRating'] ?? ($item['CommunityRating'] ? (string) $item['CommunityRating'] : null);
+                $officialRating = $item['OfficialRating'] ?? null;
+                $communityRating = $item['CommunityRating'] ?? null;
+                $rating = ($officialRating !== null && $officialRating !== '')
+                    ? (string) $officialRating
+                    : ($communityRating !== null && $communityRating !== '' ? (string) $communityRating : null);
 
                 $metadata = [
                     'RunTimeTicks' => $item['RunTimeTicks'] ?? null,
-                    'CommunityRating' => $item['CommunityRating'] ?? null,
-                    'OfficialRating' => $item['OfficialRating'] ?? null,
+                    'CommunityRating' => $communityRating,
+                    'OfficialRating' => $officialRating,
                     'Studios' => $item['Studios'] ?? [],
                     'Taglines' => $item['Taglines'] ?? [],
                     'Path' => $item['Path'] ?? null,
@@ -116,9 +120,9 @@ class SyncJellyfinCatalogCommand extends Command
                                     'IsDefault' => $stream['IsDefault'] ?? false,
                                     'Index' => $stream['Index'] ?? null,
                                 ];
-                            }, $source['MediaStreams'] ?? []),
+                            }, is_array($source['MediaStreams'] ?? null) ? $source['MediaStreams'] : []),
                         ];
-                    }, $item['MediaSources'] ?? []),
+                    }, is_array($item['MediaSources'] ?? null) ? $item['MediaSources'] : []),
                 ];
 
                 $recordsToUpsert[] = [

@@ -212,7 +212,7 @@ php artisan serve --host=0.0.0.0 --port=8000
 
 ## 📤 Carga de Videos con Presigned URLs (R2)
 
-Para subir videos desde un panel o script directamente a Cloudflare R2 sin sobrecargar el servidor web:
+Los administradores pueden subir películas, episodios y subtítulos (`.srt`/`.vtt`) directamente desde el panel web **`/admin/upload`** (que gestiona la carga por Presigned URL, notifica a Jellyfin y dispara la sincronización automática vía `POST /api/admin/media/sync-catalog`), o mediante la API REST:
 
 ### 1. Solicitar Presigned URL PUT
 ```http
@@ -276,7 +276,12 @@ php artisan videotv:sync-catalog --type=Series
 
 # Forzar actualización de metadatos
 php artisan videotv:sync-catalog --force
+
+# Alias equivalente
+php artisan jellyfin:sync-catalog
 ```
+
+> **Nota:** También puedes disparar el escaneo y sincronización desde el panel web `/admin/upload` o vía `POST /api/admin/media/sync-catalog`. Los ítems recién añadidos en Jellyfin sin clasificación (`OfficialRating` / `CommunityRating`) se sincronizan correctamente con `rating = null`.
 
 ---
 

@@ -52,10 +52,13 @@ Authorization: MediaBrowser Client="VideoTV", Device="Web", DeviceId="<unique-de
 - **Propósito:** Listar películas, series y colecciones accesibles para el usuario especificado.
 - **Parámetros habituales:**
   - `IncludeItemTypes`: `Movie,Series`
-  - `Recursive`: `true`
-  - `Fields`: `Overview,Genres,Studios,MediaSources,Path,DateCreated`
+  - `Recursive`: `true` (string `'true'`, no booleano convertido a `'1'`)
+  - `Fields`: `Overview,Genres,Studios,MediaSources,Path,DateCreated,Taglines,PrimaryImageAspectRatio`
   - `SortBy`: `SortName`
   - `SortOrder`: `Ascending`
+
+> [!NOTE]
+> Propiedades base de `BaseItemDto` como `OfficialRating`, `CommunityRating`, `RunTimeTicks` o `ProductionYear` **NO** pertenecen al enum `ItemFields` y no deben enviarse en el parámetro `Fields`. Además, Jellyfin omite estas claves en el JSON cuando un ítem no tiene metadatos completos (por ejemplo, contenido recién subido), por lo que en PHP siempre deben leerse defensivamente con `?? null`.
 
 ---
 
@@ -100,28 +103,39 @@ Authorization: MediaBrowser Client="VideoTV", Device="Web", DeviceId="<unique-de
 
 ---
 
+### 2.6 Reproducción Directa (Direct Play) y Refresco de Biblioteca
+- **Direct Play:** `GET /Videos/{itemId}/stream?static=true&MediaSourceId={mediaSourceId}&DeviceId={deviceId}&api_key={apiKey}`
+- **Refresco de Biblioteca:** `POST /Library/Refresh` (invocado tras completar la subida de archivos a Cloudflare R2 para que Jellyfin escanee el montaje `rclone`).
+
+---
+
 ## 3. Comando de Sincronización hacia `media_catalog`
 
 Para evitar latencias y peticiones redundantes hacia Jellyfin durante la navegación de los usuarios, Laravel mantiene una tabla de caché local (`media_catalog`).
 
 ### Comando Artisan
 ```bash
+php artisan videotv:sync-catalog
+# Alias equivalente:
 php artisan jellyfin:sync-catalog
 ```
 
-### Opciones recomendadas
-- `--force`: Reescribe todos los metadatos aunque no hayan cambiado.
-- `--type=movies|shows`: Sincroniza selectivamente un tipo de biblioteca.
+### Opciones disponibles
+- `--force`: Reescribe todos los metadatos existentes.
+- `--type=Movie|Series`: Sincroniza selectivamente películas (`Movie`) o series (`Series`).
+- `--limit=N`: Limita la cantidad de elementos solicitados a Jellyfin.
 
 ### Flujo de Ejecución del Comando
 1. Conecta con Jellyfin utilizando la API Key del administrador en el encabezado `Authorization: MediaBrowser ...`.
-2. Invoca `GET /Items` de forma paginada con `IncludeItemTypes=Movie,Series&Recursive=true`.
-3. Mapea cada elemento al esquema de `media_catalog` en PostgreSQL:
+2. Invoca `GET /Users/{userId}/Items` (o `GET /Items`) con `IncludeItemTypes=Movie,Series&Recursive=true` y `Fields` válidos.
+3. Mapea cada elemento al esquema de `media_catalog` en PostgreSQL leyendo defensivamente claves opcionales (`OfficialRating`, `CommunityRating`, `Genres`, `MediaSources`, etc.):
    - `jellyfin_item_id` (string 32 caracteres) <- `Item.Id`
-   - `name` <- `Item.Name`
+   - `title` <- `Item.Name`
    - `type` <- `Item.Type` (`Movie` | `Series`)
-   - `year` <- `Item.ProductionYear`
-   - `overview` <- `Item.Overview`
-   - `metadata` (JSONB) <- Géneros, duración en ticks (`RunTimeTicks`), resolución, clasificación por edad (`OfficialRating`), rutas de imágenes, etc.
+   - `year` <- `Item.ProductionYear` (opcional)
+   - `rating` <- `Item.OfficialRating ?? Item.CommunityRating ?? null` (como string o `null`)
+   - `genres` (JSONB) <- `Item.Genres ?? []`
+   - `overview` <- `Item.Overview` (opcional)
+   - `metadata` (JSONB) <- `RunTimeTicks`, `CommunityRating`, `OfficialRating`, `Studios`, `Taglines`, `Path`, `DateCreated`, `PrimaryImageUrl`, `BackdropImageUrl`, `MediaSources`
    - `synced_at` <- `now()`
-4. Ejecuta un `upsert` por lotes (evitando duplicados mediante la clave primaria `jellyfin_item_id`).
+4. Ejecuta un `upsert` por lotes de 100 registros (evitando duplicados mediante la clave primaria `jellyfin_item_id`).
