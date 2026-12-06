@@ -1,0 +1,14 @@
+services:
+  postgres:
+    ports: !override
+      - "5434:5432"
+
+  jellyfin:
+    volumes: !override
+      - jellyfin_config:/config
+      - jellyfin_cache:/cache
+      - ../media:/media:ro
+
+  nginx:
+    ports: !override
+      - "8088:80"

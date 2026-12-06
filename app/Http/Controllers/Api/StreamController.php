@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\PlaybackProgressUpdated;
 use App\Http\Controllers\Controller;
+use App\Jobs\ReportJellyfinProgressJob;
 use App\Models\MediaCatalog;
 use App\Models\WatchHistory;
 use App\Services\JellyfinClientService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class StreamController extends Controller
@@ -42,28 +45,67 @@ class StreamController extends Controller
         }
 
         $isKids = $profile ? $profile->is_kids : false;
-
-        // Query base para el catálogo
-        $query = MediaCatalog::query();
-
-        // Si es perfil infantil, restringir por clasificación familiar
-        if ($isKids) {
-            $query->where(function ($q) {
-                $q->whereIn('rating', self::KIDS_ALLOWED_RATINGS)
-                    ->orWhereNull('rating');
-            });
-        }
+        $audienceKey = $isKids ? 'kids' : 'adult';
 
         // IDs de elementos en "Mi Lista" para marcar en el frontend
         $myListIds = $profile
             ? $profile->myList()->pluck('jellyfin_item_id')->toArray()
             : [];
 
-        // 1. Contenidos destacados para Hero Banner / Billboard
-        $featured = (clone $query)
-            ->latest('synced_at')
-            ->limit(5)
-            ->get();
+        // Secciones globales del catálogo cacheadas en Redis (5 min) por tipo de audiencia
+        $globalCatalog = Cache::remember("videotv:home:global:{$audienceKey}", 300, function () use ($isKids) {
+            $query = MediaCatalog::query();
+
+            if ($isKids) {
+                $query->where(function ($q) {
+                    $q->whereIn('rating', self::KIDS_ALLOWED_RATINGS)
+                        ->orWhereNull('rating');
+                });
+            }
+
+            $featured = (clone $query)
+                ->latest('synced_at')
+                ->limit(5)
+                ->get()
+                ->toArray();
+
+            $movies = (clone $query)
+                ->where('type', 'Movie')
+                ->orderByDesc('year')
+                ->limit(20)
+                ->get()
+                ->toArray();
+
+            $series = (clone $query)
+                ->where('type', 'Series')
+                ->orderByDesc('year')
+                ->limit(20)
+                ->get()
+                ->toArray();
+
+            $genresList = ['Acción', 'Animación', 'Comedia', 'Drama', 'Ciencia Ficción'];
+            $byGenre = [];
+            foreach ($genresList as $genre) {
+                $items = (clone $query)
+                    ->whereJsonContains('genres', $genre)
+                    ->limit(12)
+                    ->get();
+
+                if ($items->isNotEmpty()) {
+                    $byGenre[] = [
+                        'genre' => $genre,
+                        'items' => $items->toArray(),
+                    ];
+                }
+            }
+
+            return [
+                'featured' => $featured,
+                'movies' => $movies,
+                'series' => $series,
+                'genres' => $byGenre,
+            ];
+        });
 
         // 2. "Seguir viendo" (Watch History pendiente del perfil)
         $continueWatching = [];
@@ -98,37 +140,6 @@ class StreamController extends Controller
                 ->get();
         }
 
-        // 4. Películas recientes
-        $movies = (clone $query)
-            ->where('type', 'Movie')
-            ->orderByDesc('year')
-            ->limit(20)
-            ->get();
-
-        // 5. Series de TV
-        $series = (clone $query)
-            ->where('type', 'Series')
-            ->orderByDesc('year')
-            ->limit(20)
-            ->get();
-
-        // 6. Agrupado por géneros destacados
-        $genresList = ['Acción', 'Animación', 'Comedia', 'Drama', 'Ciencia Ficción'];
-        $byGenre = [];
-        foreach ($genresList as $genre) {
-            $items = (clone $query)
-                ->whereJsonContains('genres', $genre)
-                ->limit(12)
-                ->get();
-
-            if ($items->isNotEmpty()) {
-                $byGenre[] = [
-                    'genre' => $genre,
-                    'items' => $items,
-                ];
-            }
-        }
-
         return response()->json([
             'status' => 'success',
             'profile' => $profile ? [
@@ -140,12 +151,12 @@ class StreamController extends Controller
             ] : null,
             'my_list_ids' => $myListIds,
             'data' => [
-                'featured' => $featured,
+                'featured' => $globalCatalog['featured'],
                 'continue_watching' => $continueWatching,
                 'my_list' => $myList,
-                'movies' => $movies,
-                'series' => $series,
-                'genres' => $byGenre,
+                'movies' => $globalCatalog['movies'],
+                'series' => $globalCatalog['series'],
+                'genres' => $globalCatalog['genres'],
             ],
         ]);
     }
@@ -376,21 +387,24 @@ class StreamController extends Controller
             ]
         );
 
-        // 2. Reportar el avance a Jellyfin Server
-        if ($completed) {
-            $jellyfinReported = $this->jellyfin->reportPlaybackStopped(
-                $validated['jellyfin_item_id'],
-                $positionTicks,
-                $playSessionId
-            );
-        } else {
-            $jellyfinReported = $this->jellyfin->reportPlaybackProgress(
-                $validated['jellyfin_item_id'],
-                $positionTicks,
-                $isPaused,
-                $playSessionId
-            );
-        }
+        // 2. Despachar reporte a Jellyfin y broadcast en Reverb vía cola Redis (no bloquea PHP-FPM)
+        ReportJellyfinProgressJob::dispatch(
+            $validated['jellyfin_item_id'],
+            (int) $positionTicks,
+            $completed,
+            $isPaused,
+            $playSessionId
+        );
+
+        event(new PlaybackProgressUpdated(
+            $profile->id,
+            $validated['jellyfin_item_id'],
+            $positionSeconds,
+            round($percentage, 2),
+            $completed
+        ));
+
+        $jellyfinReported = true;
 
         return response()->json([
             'status' => 'success',
