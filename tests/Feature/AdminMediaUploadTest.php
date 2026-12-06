@@ -114,5 +114,71 @@ class AdminMediaUploadTest extends TestCase
                 'target_path' => 'movies/Inception (2010)/Inception (2010).mkv',
             ])
             ->assertStatus(403);
+
+        $this->actingAs($regularUser)
+            ->getJson('/api/admin/media/catalog')
+            ->assertStatus(403);
+
+        $this->actingAs($regularUser)
+            ->postJson('/api/admin/media/sync-catalog')
+            ->assertStatus(403);
+    }
+
+    public function test_generates_presigned_upload_url_for_subtitle_with_language_code(): void
+    {
+        $response = $this->actingAs($this->user)->postJson('/api/admin/media/presigned-upload-url', [
+            'type' => 'movie',
+            'title' => 'Dias de Santiago',
+            'year' => 2004,
+            'filename' => 'subtitle.srt',
+            'subtitle_language' => 'es',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('target_path', 'movies/Dias de Santiago (2004)/Dias de Santiago (2004).es.srt');
+    }
+
+    public function test_admin_can_list_sync_and_delete_catalog_items(): void
+    {
+        Http::fake([
+            '*/Library/Refresh*' => Http::response([], 204),
+            '*/Items*' => Http::response([
+                'TotalRecordCount' => 1,
+                'Items' => [
+                    [
+                        'Id' => 'd8a5c1e7c3d109f4619293b36bcbf1d2',
+                        'Name' => 'Días de Santiago',
+                        'Overview' => 'Película peruana dirigida por Josué Méndez.',
+                        'ProductionYear' => 2004,
+                        'OfficialRating' => 'PE-14',
+                        'Genres' => ['Drama'],
+                        'Type' => 'Movie',
+                        'MediaSources' => [],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $syncResponse = $this->actingAs($this->user)->postJson('/api/admin/media/sync-catalog', [
+            'refresh_jellyfin' => true,
+        ]);
+
+        $syncResponse->assertStatus(200)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('jellyfin_refresh_dispatched', true);
+
+        $this->actingAs($this->user)
+            ->getJson('/api/admin/media/catalog')
+            ->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $this->actingAs($this->user)
+            ->deleteJson('/api/admin/media/catalog/d8a5c1e7c3d109f4619293b36bcbf1d2')
+            ->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $this->assertDatabaseMissing('media_catalog', [
+            'jellyfin_item_id' => 'd8a5c1e7c3d109f4619293b36bcbf1d2',
+        ]);
     }
 }

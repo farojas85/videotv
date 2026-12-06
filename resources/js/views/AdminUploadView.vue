@@ -1,0 +1,885 @@
+<template>
+    <div class="min-vh-100 bg-videotv text-white pb-5">
+        <!-- Barra superior -->
+        <header class="border-bottom border-secondary border-opacity-25 bg-black bg-opacity-75 sticky-top" style="backdrop-filter: blur(10px);">
+            <div class="container-fluid px-4 py-3 d-flex align-items-center justify-content-between flex-wrap gap-3">
+                <div class="d-flex align-items-center gap-3">
+                    <router-link to="/browse" class="videotv-logo d-inline-flex align-items-center gap-2">
+                        <i class="fa-solid fa-play text-videotv-red"></i>
+                        <span>VIDEOTV</span>
+                    </router-link>
+                    <span class="badge bg-danger bg-opacity-25 text-videotv-red border border-danger border-opacity-50 px-3 py-2">
+                        <i class="fa-solid fa-cloud-arrow-up me-1"></i>
+                        ESTUDIO ADMIN · R2 + JELLYFIN
+                    </span>
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-outline-light"
+                        :disabled="syncingCatalog"
+                        @click="handleSyncCatalog(true)"
+                    >
+                        <i
+                            class="fa-solid me-1"
+                            :class="syncingCatalog ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'"
+                        ></i>
+                        {{ syncingCatalog ? 'Sincronizando...' : 'Escanear Jellyfin y Sincronizar' }}
+                    </button>
+
+                    <router-link to="/browse" class="btn btn-sm btn-videotv-glass">
+                        <i class="fa-solid fa-arrow-left me-1"></i>
+                        Volver al catálogo
+                    </router-link>
+                </div>
+            </div>
+        </header>
+
+        <main class="container-fluid px-4 pt-4">
+            <div class="row g-4">
+                <!-- Columna Izquierda: Formulario de carga directa a Cloudflare R2 -->
+                <div class="col-lg-7">
+                    <div class="bg-videotv-card border border-secondary border-opacity-25 rounded-4 p-4 shadow-lg">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
+                            <div>
+                                <h4 class="fw-bold mb-1">
+                                    <i class="fa-solid fa-film text-videotv-red me-2"></i>
+                                    Subir nuevo contenido a Cloudflare R2
+                                </h4>
+                                <p class="text-secondary small mb-0">
+                                    El video sube directo desde tu navegador a Cloudflare R2 por Presigned URL sin saturar tu VPS.
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Selector Película / Serie -->
+                        <div class="btn-group w-100 mb-4" role="group">
+                            <button
+                                type="button"
+                                class="btn py-2 fw-semibold"
+                                :class="form.type === 'movie' ? 'btn-videotv-red' : 'btn-dark border-secondary border-opacity-50 text-secondary'"
+                                :disabled="uploading"
+                                @click="form.type = 'movie'"
+                            >
+                                <i class="fa-solid fa-clapperboard me-2"></i>Película (movies/)
+                            </button>
+                            <button
+                                type="button"
+                                class="btn py-2 fw-semibold"
+                                :class="form.type === 'show' ? 'btn-videotv-red' : 'btn-dark border-secondary border-opacity-50 text-secondary'"
+                                :disabled="uploading"
+                                @click="form.type = 'show'"
+                            >
+                                <i class="fa-solid fa-tv me-2"></i>Serie / Episodio (shows/)
+                            </button>
+                        </div>
+
+                        <form @submit.prevent="startUploadFlow">
+                            <!-- Zona Drag & Drop para el Video -->
+                            <div
+                                class="rounded-4 p-4 text-center mb-4 border-2"
+                                :class="isDraggingVideo ? 'border-danger bg-danger bg-opacity-10' : 'border-secondary border-opacity-50 bg-black bg-opacity-50'"
+                                style="border-style: dashed; cursor: pointer; transition: all 0.2s ease;"
+                                @dragover.prevent="isDraggingVideo = true"
+                                @dragleave.prevent="isDraggingVideo = false"
+                                @drop.prevent="onVideoDrop"
+                                @click="!uploading && videoInputRef?.click()"
+                            >
+                                <input
+                                    ref="videoInputRef"
+                                    type="file"
+                                    class="d-none"
+                                    accept=".mp4,.mkv,.webm,.mov,.avi,video/*"
+                                    :disabled="uploading"
+                                    @change="onVideoSelected"
+                                />
+
+                                <template v-if="!videoFile">
+                                    <i class="fa-solid fa-cloud-arrow-up display-4 text-videotv-red mb-3 d-block"></i>
+                                    <h6 class="fw-bold mb-1">Arrastra tu archivo de video aquí o haz clic para buscar</h6>
+                                    <p class="small text-secondary mb-0">
+                                        Formatos recomendados: <strong>.MP4</strong> (Direct Play rápido) o <strong>.MKV</strong> · Máx. 5 GB por subida directa
+                                    </p>
+                                </template>
+
+                                <template v-else>
+                                    <div class="d-flex align-items-center justify-content-between gap-3 text-start px-2">
+                                        <div class="d-flex align-items-center gap-3 overflow-hidden">
+                                            <div class="rounded-3 bg-danger bg-opacity-25 p-3 text-videotv-red">
+                                                <i class="fa-solid fa-file-video fs-3"></i>
+                                            </div>
+                                            <div class="overflow-hidden">
+                                                <div class="fw-bold text-white text-truncate">{{ videoFile.name }}</div>
+                                                <div class="small text-secondary">
+                                                    {{ formatBytes(videoFile.size) }} · {{ videoFile.type || 'video/mp4' }}
+                                                </div>
+                                                <div v-if="videoFile.size > FIVE_GB" class="small text-warning mt-1">
+                                                    <i class="fa-solid fa-triangle-exclamation me-1"></i>
+                                                    Supera los 5 GB límite de PUT directo en R2.
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <button
+                                            v-if="!uploading"
+                                            type="button"
+                                            class="btn btn-sm btn-outline-secondary"
+                                            @click.stop="clearVideoFile"
+                                        >
+                                            <i class="fa-solid fa-xmark"></i>
+                                        </button>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Metadatos para la estructura de Jellyfin -->
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-8">
+                                    <label class="form-label small text-secondary">
+                                        {{ form.type === 'movie' ? 'Título de la Película' : 'Nombre de la Serie' }}
+                                    </label>
+                                    <input
+                                        v-model="form.title"
+                                        type="text"
+                                        class="form-control bg-dark text-white border-secondary border-opacity-50"
+                                        :placeholder="form.type === 'movie' ? 'Ej: Días de Santiago' : 'Ej: Breaking Bad'"
+                                        :disabled="uploading"
+                                        required
+                                    />
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label class="form-label small text-secondary">Año de estreno</label>
+                                    <input
+                                        v-model.number="form.year"
+                                        type="number"
+                                        min="1900"
+                                        max="2100"
+                                        class="form-control bg-dark text-white border-secondary border-opacity-50"
+                                        placeholder="2024"
+                                        :disabled="uploading"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <!-- Campos adicionales solo para Series -->
+                            <div v-if="form.type === 'show'" class="row g-3 mb-3">
+                                <div class="col-sm-3">
+                                    <label class="form-label small text-secondary">Temporada</label>
+                                    <input
+                                        v-model.number="form.season"
+                                        type="number"
+                                        min="0"
+                                        max="99"
+                                        class="form-control bg-dark text-white border-secondary border-opacity-50"
+                                        :disabled="uploading"
+                                        required
+                                    />
+                                </div>
+                                <div class="col-sm-3">
+                                    <label class="form-label small text-secondary">Episodio</label>
+                                    <input
+                                        v-model.number="form.episode"
+                                        type="number"
+                                        min="1"
+                                        max="999"
+                                        class="form-control bg-dark text-white border-secondary border-opacity-50"
+                                        :disabled="uploading"
+                                        required
+                                    />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label class="form-label small text-secondary">Título del episodio (opcional)</label>
+                                    <input
+                                        v-model="form.episodeTitle"
+                                        type="text"
+                                        class="form-control bg-dark text-white border-secondary border-opacity-50"
+                                        placeholder="Ej: Pilot"
+                                        :disabled="uploading"
+                                    />
+                                </div>
+                            </div>
+
+                            <!-- Subtítulo externo opcional (.srt / .vtt) -->
+                            <div class="p-3 rounded-3 bg-dark border border-secondary border-opacity-25 mb-3">
+                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                    <div>
+                                        <div class="small fw-semibold text-white">
+                                            <i class="fa-solid fa-closed-captioning text-info me-1"></i>
+                                            Subtítulo externo (opcional)
+                                        </div>
+                                        <div class="small text-secondary" style="font-size: 0.76rem;">
+                                            {{ subtitleFile ? `${subtitleFile.name} (${formatBytes(subtitleFile.size)})` : 'Adjunta un archivo .srt o .vtt para subirlo junto al video' }}
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <select
+                                            v-model="form.subtitleLanguage"
+                                            class="form-select form-select-sm bg-black text-white border-secondary"
+                                            style="width: 115px;"
+                                            :disabled="uploading"
+                                        >
+                                            <option value="es">Español (es)</option>
+                                            <option value="en">English (en)</option>
+                                            <option value="pt">Português (pt)</option>
+                                            <option value="fr">Français (fr)</option>
+                                        </select>
+                                        <input
+                                            ref="subtitleInputRef"
+                                            type="file"
+                                            class="d-none"
+                                            accept=".srt,.vtt"
+                                            :disabled="uploading"
+                                            @change="onSubtitleSelected"
+                                        />
+                                        <button
+                                            v-if="!subtitleFile"
+                                            type="button"
+                                            class="btn btn-sm btn-outline-light"
+                                            :disabled="uploading"
+                                            @click="subtitleInputRef?.click()"
+                                        >
+                                            <i class="fa-solid fa-plus me-1"></i>Adjuntar
+                                        </button>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            :disabled="uploading"
+                                            @click="clearSubtitleFile"
+                                        >
+                                            <i class="fa-solid fa-trash-can"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Vista previa de la ruta exacta en Cloudflare R2 -->
+                            <div class="p-3 rounded-3 bg-black border border-secondary border-opacity-25 mb-4">
+                                <div class="small text-secondary mb-1">
+                                    <i class="fa-solid fa-folder-tree text-warning me-1"></i>
+                                    Ruta destino en Cloudflare R2 (estándar Jellyfin):
+                                </div>
+                                <code class="text-info d-block text-break">{{ previewTargetPath }}</code>
+                                <code v-if="previewSubtitlePath" class="text-secondary d-block text-break mt-1" style="font-size: 0.78rem;">
+                                    + {{ previewSubtitlePath }}
+                                </code>
+                            </div>
+
+                            <!-- Panel de progreso en vivo -->
+                            <div
+                                v-if="uploadStage !== 'idle'"
+                                class="p-4 rounded-4 bg-black border border-secondary border-opacity-50 mb-4"
+                            >
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-semibold small text-white">
+                                        <i
+                                            class="fa-solid me-2"
+                                            :class="stageIcon"
+                                        ></i>
+                                        {{ stageMessage }}
+                                    </span>
+                                    <span class="fw-bold text-videotv-red">{{ uploadProgress }}%</span>
+                                </div>
+
+                                <div class="progress bg-dark mb-3" style="height: 10px;">
+                                    <div
+                                        class="progress-bar"
+                                        :class="uploadStage === 'done' ? 'bg-success' : 'bg-danger progress-bar-striped progress-bar-animated'"
+                                        role="progressbar"
+                                        :style="{ width: uploadProgress + '%' }"
+                                    ></div>
+                                </div>
+
+                                <div v-if="uploadStage === 'uploading'" class="d-flex justify-content-between align-items-center small text-secondary flex-wrap gap-2">
+                                    <span>{{ formatBytes(uploadedBytes) }} / {{ formatBytes(totalBytes) }}</span>
+                                    <span>{{ uploadSpeedLabel }}</span>
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-danger py-0 px-2"
+                                        @click="cancelUpload"
+                                    >
+                                        <i class="fa-solid fa-stop me-1"></i>Cancelar
+                                    </button>
+                                </div>
+
+                                <!-- Cuenta regresiva de sincronización automática tras subir -->
+                                <div
+                                    v-if="autoSyncCountdown > 0"
+                                    class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-2 pt-2 border-top border-secondary border-opacity-25 small"
+                                >
+                                    <span class="text-warning">
+                                        <i class="fa-solid fa-hourglass-half me-1"></i>
+                                        Esperando caché Rclone/Jellyfin: sincronización automática en <strong>{{ autoSyncCountdown }}s</strong>...
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-warning py-0 px-2"
+                                        @click="triggerImmediateSync"
+                                    >
+                                        Sincronizar ahora
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Botón principal de acción -->
+                            <button
+                                type="submit"
+                                class="btn btn-videotv-red btn-lg w-100 py-3 fw-bold"
+                                :disabled="uploading || !videoFile || !form.title || videoFile.size > FIVE_GB"
+                            >
+                                <span v-if="uploading">
+                                    <i class="fa-solid fa-circle-notch fa-spin me-2"></i>
+                                    Subiendo a Cloudflare R2 ({{ uploadProgress }}%)...
+                                </span>
+                                <span v-else>
+                                    <i class="fa-solid fa-rocket me-2"></i>
+                                    Subir a Cloudflare R2 y Publicar en VideoTV
+                                </span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Columna Derecha: Estado del catálogo sincronizado -->
+                <div class="col-lg-5">
+                    <!-- Tarjetas de resumen -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-4">
+                            <div class="bg-videotv-card border border-secondary border-opacity-25 rounded-4 p-3 text-center">
+                                <div class="small text-secondary">Total</div>
+                                <div class="fs-2 fw-black text-white">{{ counts.total }}</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="bg-videotv-card border border-secondary border-opacity-25 rounded-4 p-3 text-center">
+                                <div class="small text-secondary">Películas</div>
+                                <div class="fs-2 fw-black text-videotv-red">{{ counts.movies }}</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="bg-videotv-card border border-secondary border-opacity-25 rounded-4 p-3 text-center">
+                                <div class="small text-secondary">Series</div>
+                                <div class="fs-2 fw-black text-primary">{{ counts.series }}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Lista de ítems sincronizados en PostgreSQL -->
+                    <div class="bg-videotv-card border border-secondary border-opacity-25 rounded-4 p-4 shadow-lg">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <h5 class="fw-bold mb-0">
+                                <i class="fa-solid fa-database text-videotv-red me-2"></i>
+                                Catálogo en VideoTV
+                            </h5>
+                            <button
+                                type="button"
+                                class="btn btn-sm btn-dark border-secondary border-opacity-50"
+                                :disabled="loadingCatalog"
+                                @click="fetchAdminCatalog"
+                            >
+                                <i class="fa-solid fa-rotate" :class="{ 'fa-spin': loadingCatalog }"></i>
+                            </button>
+                        </div>
+
+                        <div v-if="loadingCatalog && catalogItems.length === 0" class="text-center py-5 text-secondary">
+                            <div class="spinner-border spinner-border-sm text-videotv-red me-2"></div>
+                            Cargando catálogo...
+                        </div>
+
+                        <div v-else-if="catalogItems.length === 0" class="text-center py-5 text-secondary">
+                            <i class="fa-solid fa-film display-5 mb-2 d-block opacity-50"></i>
+                            Aún no hay videos sincronizados en PostgreSQL.
+                        </div>
+
+                        <div v-else class="d-flex flex-column gap-2" style="max-height: 540px; overflow-y: auto;">
+                            <div
+                                v-for="item in catalogItems"
+                                :key="item.jellyfin_item_id"
+                                class="d-flex align-items-center gap-3 p-2 rounded-3 bg-dark border border-secondary border-opacity-25"
+                            >
+                                <img
+                                    :src="item.metadata?.PrimaryImageUrl || item.metadata?.BackdropImageUrl"
+                                    :alt="item.title"
+                                    class="rounded-2 flex-shrink-0"
+                                    style="width: 48px; height: 68px; object-fit: cover; background: #222;"
+                                />
+                                <div class="flex-grow-1 overflow-hidden">
+                                    <div class="fw-semibold text-white text-truncate">{{ item.title }}</div>
+                                    <div class="small text-secondary d-flex align-items-center gap-2 flex-wrap">
+                                        <span
+                                            class="badge"
+                                            :class="item.type === 'Series' ? 'bg-primary' : 'bg-danger'"
+                                            style="font-size: 0.65rem;"
+                                        >
+                                            {{ item.type === 'Series' ? 'SERIE' : 'PELÍCULA' }}
+                                        </span>
+                                        <span>{{ item.year || '—' }}</span>
+                                        <span v-if="item.rating" class="border border-secondary px-1 rounded" style="font-size: 0.68rem;">
+                                            {{ item.rating }}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <router-link
+                                        :to="`/watch/${item.jellyfin_item_id}`"
+                                        class="btn btn-sm btn-videotv-red"
+                                        title="Reproducir"
+                                    >
+                                        <i class="fa-solid fa-play"></i>
+                                    </router-link>
+                                    <button
+                                        type="button"
+                                        class="btn btn-sm btn-outline-secondary"
+                                        title="Quitar del catálogo local"
+                                        @click="confirmRemoveItem(item)"
+                                    >
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useRouter } from 'vue-router';
+import api from '@/services/api';
+import { useAuthStore } from '@/stores/authStore';
+import { DarkSwal, Toast } from '@/utils/swal';
+
+const FIVE_GB = 5 * 1024 * 1024 * 1024;
+
+const router = useRouter();
+const authStore = useAuthStore();
+
+const videoInputRef = ref(null);
+const subtitleInputRef = ref(null);
+
+const isDraggingVideo = ref(false);
+const videoFile = ref(null);
+const subtitleFile = ref(null);
+
+const form = reactive({
+    type: 'movie',
+    title: '',
+    year: new Date().getFullYear(),
+    season: 1,
+    episode: 1,
+    episodeTitle: '',
+    subtitleLanguage: 'es',
+});
+
+const uploading = ref(false);
+const uploadStage = ref('idle'); // idle | presigning | uploading | notifying | waiting_sync | syncing | done | error
+const stageMessage = ref('');
+const uploadProgress = ref(0);
+const uploadedBytes = ref(0);
+const totalBytes = ref(0);
+const uploadSpeedBps = ref(0);
+const autoSyncCountdown = ref(0);
+
+const catalogItems = ref([]);
+const counts = reactive({ movies: 0, series: 0, total: 0 });
+const loadingCatalog = ref(false);
+const syncingCatalog = ref(false);
+
+let activeXhr = null;
+let countdownTimerId = null;
+
+const stageIcon = computed(() => {
+    switch (uploadStage.value) {
+        case 'done':
+            return 'fa-circle-check text-success';
+        case 'error':
+            return 'fa-circle-xmark text-danger';
+        case 'waiting_sync':
+            return 'fa-clock text-warning';
+        default:
+            return 'fa-circle-notch fa-spin text-videotv-red';
+    }
+});
+
+const uploadSpeedLabel = computed(() => {
+    if (!uploadSpeedBps.value) return 'Calculando velocidad...';
+    const mbps = uploadSpeedBps.value / (1024 * 1024);
+    const remainingBytes = Math.max(0, totalBytes.value - uploadedBytes.value);
+    const etaSec = uploadSpeedBps.value > 0 ? Math.round(remainingBytes / uploadSpeedBps.value) : 0;
+    const etaText = etaSec > 60 ? `${Math.floor(etaSec / 60)}m ${etaSec % 60}s` : `${etaSec}s`;
+    return `${mbps.toFixed(1)} MB/s · ~${etaText} restantes`;
+});
+
+const sanitizedTitle = computed(() => {
+    return (form.title || 'Titulo').trim().replace(/[\/\\:*?"<>|]/g, '');
+});
+
+const videoExtension = computed(() => {
+    if (!videoFile.value) return 'mp4';
+    const parts = videoFile.value.name.split('.');
+    return parts.length > 1 ? parts.pop().toLowerCase() : 'mp4';
+});
+
+const previewTargetPath = computed(() => {
+    const title = sanitizedTitle.value;
+    const year = form.year || 2024;
+    if (form.type === 'movie') {
+        return `movies/${title} (${year})/${title} (${year}).${videoExtension.value}`;
+    }
+    const s = String(form.season ?? 1).padStart(2, '0');
+    const e = String(form.episode ?? 1).padStart(2, '0');
+    const ep = form.episodeTitle?.trim() ? ` - ${form.episodeTitle.trim()}` : '';
+    return `shows/${title} (${year})/Season ${s}/${title} - S${s}E${e}${ep}.${videoExtension.value}`;
+});
+
+const previewSubtitlePath = computed(() => {
+    if (!subtitleFile.value) return '';
+    const subExt = subtitleFile.value.name.split('.').pop()?.toLowerCase() || 'srt';
+    const lang = form.subtitleLanguage || 'es';
+    const base = previewTargetPath.value.replace(/\.[^.]+$/, '');
+    return `${base}.${lang}.${subExt}`;
+});
+
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return `${(bytes / Math.pow(1024, i)).toFixed(i >= 2 ? 2 : 0)} ${units[i]}`;
+}
+
+function inferMetadataFromFilename(filename) {
+    const nameWithoutExt = filename.replace(/\.[^.]+$/, '').trim();
+
+    // Detectar patrón de serie S01E02
+    const seriesMatch = nameWithoutExt.match(/^(.+?)[\s._-]+S(\d{1,2})E(\d{1,3})(?:[\s._-]+(.+))?$/i);
+    if (seriesMatch) {
+        form.type = 'show';
+        form.title = seriesMatch[1].replace(/[._]+/g, ' ').replace(/\(\d{4}\)/, '').trim();
+        form.season = parseInt(seriesMatch[2], 10);
+        form.episode = parseInt(seriesMatch[3], 10);
+        if (seriesMatch[4]) {
+            form.episodeTitle = seriesMatch[4].replace(/[._]+/g, ' ').trim();
+        }
+    }
+
+    // Detectar año (ej. (2004) o 2010)
+    const yearMatch = nameWithoutExt.match(/\(?(19\d{2}|20\d{2})\)?/);
+    if (yearMatch) {
+        form.year = parseInt(yearMatch[1], 10);
+    }
+
+    if (!seriesMatch) {
+        const cleanedTitle = nameWithoutExt
+            .replace(/\(?(19\d{2}|20\d{2})\)?/g, '')
+            .replace(/pel[ií]cula\s*completa/gi, '')
+            .replace(/[-_]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        if (cleanedTitle) {
+            form.title = cleanedTitle;
+        }
+    }
+}
+
+function onVideoSelected(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    videoFile.value = file;
+    inferMetadataFromFilename(file.name);
+}
+
+function onVideoDrop(event) {
+    isDraggingVideo.value = false;
+    if (uploading.value) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    videoFile.value = file;
+    inferMetadataFromFilename(file.name);
+}
+
+function clearVideoFile() {
+    videoFile.value = null;
+    if (videoInputRef.value) videoInputRef.value.value = '';
+}
+
+function onSubtitleSelected(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    subtitleFile.value = file;
+}
+
+function clearSubtitleFile() {
+    subtitleFile.value = null;
+    if (subtitleInputRef.value) subtitleInputRef.value.value = '';
+}
+
+function putFileWithProgress(url, file, contentType) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        activeXhr = xhr;
+        const startTime = Date.now();
+
+        xhr.open('PUT', url, true);
+        xhr.setRequestHeader('Content-Type', contentType);
+
+        xhr.upload.onprogress = (event) => {
+            if (!event.lengthComputable) return;
+            uploadedBytes.value = event.loaded;
+            totalBytes.value = event.total;
+            uploadProgress.value = Math.min(99, Math.round((event.loaded / event.total) * 100));
+            const elapsedSec = (Date.now() - startTime) / 1000;
+            if (elapsedSec > 0.3) {
+                uploadSpeedBps.value = event.loaded / elapsedSec;
+            }
+        };
+
+        xhr.onload = () => {
+            activeXhr = null;
+            if (xhr.status >= 200 && xhr.status < 300) {
+                resolve();
+            } else {
+                reject(new Error(`Cloudflare R2 respondió HTTP ${xhr.status}`));
+            }
+        };
+
+        xhr.onerror = () => {
+            activeXhr = null;
+            reject(new Error('Error de red o CORS al subir el archivo a Cloudflare R2.'));
+        };
+
+        xhr.onabort = () => {
+            activeXhr = null;
+            reject(new Error('CANCELLED'));
+        };
+
+        xhr.send(file);
+    });
+}
+
+function cancelUpload() {
+    if (activeXhr) {
+        activeXhr.abort();
+    }
+}
+
+async function startUploadFlow() {
+    if (!videoFile.value) return;
+
+    if (videoFile.value.size > FIVE_GB) {
+        DarkSwal.fire('Archivo demasiado grande', 'El límite de subida directa PUT en Cloudflare R2 es de 5 GB.', 'warning');
+        return;
+    }
+
+    stopCountdown();
+    uploading.value = true;
+    uploadStage.value = 'presigning';
+    stageMessage.value = 'Solicitando URL prefirmada a Laravel (Cloudflare R2)...';
+    uploadProgress.value = 2;
+    uploadedBytes.value = 0;
+    totalBytes.value = videoFile.value.size;
+    uploadSpeedBps.value = 0;
+
+    try {
+        const basePayload = {
+            type: form.type,
+            title: form.title.trim(),
+            year: Number(form.year),
+            expires_in_minutes: 120,
+            ...(form.type === 'show'
+                ? {
+                      season: Number(form.season),
+                      episode: Number(form.episode),
+                      episode_title: form.episodeTitle?.trim() || null,
+                  }
+                : {}),
+        };
+
+        // 1. Solicitar Presigned URL para el video
+        const videoContentType = videoFile.value.type || (videoExtension.value === 'mp4' ? 'video/mp4' : 'video/x-matroska');
+        const { data: presign } = await api.post('/admin/media/presigned-upload-url', {
+            ...basePayload,
+            filename: `${sanitizedTitle.value} (${form.year}).${videoExtension.value}`,
+            content_type: videoContentType,
+        });
+
+        // 2. Subir video directo a Cloudflare R2
+        uploadStage.value = 'uploading';
+        stageMessage.value = `Subiendo "${form.title}" directo a Cloudflare R2...`;
+        await putFileWithProgress(presign.upload_url, videoFile.value, presign.headers?.['Content-Type'] || videoContentType);
+
+        // 2b. Si adjuntó subtítulo, subirlo también a la misma carpeta
+        if (subtitleFile.value) {
+            stageMessage.value = 'Subiendo archivo de subtítulos a Cloudflare R2...';
+            const subExt = subtitleFile.value.name.split('.').pop()?.toLowerCase() || 'srt';
+            const subMime = subExt === 'vtt' ? 'text/vtt' : 'application/x-subrip';
+            const { data: subPresign } = await api.post('/admin/media/presigned-upload-url', {
+                ...basePayload,
+                filename: `subtitle.${subExt}`,
+                content_type: subMime,
+                subtitle_language: form.subtitleLanguage,
+            });
+            await putFileWithProgress(subPresign.upload_url, subtitleFile.value, subPresign.headers?.['Content-Type'] || subMime);
+        }
+
+        // 3. Notificar finalización a Laravel -> POST /Library/Refresh en Jellyfin
+        uploadProgress.value = 100;
+        uploadStage.value = 'notifying';
+        stageMessage.value = 'Subida completada. Notificando escaneo a Jellyfin...';
+
+        await api.post('/admin/media/notify-upload-complete', {
+            target_path: presign.target_path,
+            title: form.title.trim(),
+        });
+
+        Toast.fire({
+            icon: 'success',
+            title: 'Video subido a R2. Escaneo de Jellyfin iniciado.',
+        });
+
+        // 4. Iniciar cuenta regresiva de 70s para caché Rclone (1m) + escaneo Jellyfin -> sync automático
+        clearVideoFile();
+        clearSubtitleFile();
+        startAutoSyncCountdown(70);
+    } catch (error) {
+        if (error?.message === 'CANCELLED') {
+            uploadStage.value = 'idle';
+            stageMessage.value = '';
+            Toast.fire({ icon: 'info', title: 'Subida cancelada.' });
+        } else {
+            uploadStage.value = 'error';
+            const msg = error.response?.data?.message || error.message || 'Ocurrió un error durante la subida.';
+            stageMessage.value = msg;
+            DarkSwal.fire('Error en la subida', msg, 'error');
+        }
+    } finally {
+        uploading.value = false;
+    }
+}
+
+function stopCountdown() {
+    if (countdownTimerId) {
+        clearInterval(countdownTimerId);
+        countdownTimerId = null;
+    }
+    autoSyncCountdown.value = 0;
+}
+
+function startAutoSyncCountdown(seconds) {
+    stopCountdown();
+    uploadStage.value = 'waiting_sync';
+    stageMessage.value = 'Video en Cloudflare R2. Esperando a que Rclone y Jellyfin detecten el archivo...';
+    autoSyncCountdown.value = seconds;
+
+    countdownTimerId = setInterval(async () => {
+        autoSyncCountdown.value -= 1;
+        if (autoSyncCountdown.value <= 0) {
+            stopCountdown();
+            await triggerImmediateSync();
+        }
+    }, 1000);
+}
+
+async function triggerImmediateSync() {
+    stopCountdown();
+    uploadStage.value = 'syncing';
+    stageMessage.value = 'Refrescando Jellyfin y sincronizando catálogo en PostgreSQL...';
+
+    const ok = await handleSyncCatalog(true);
+    if (ok) {
+        uploadStage.value = 'done';
+        stageMessage.value = '¡Listo! Catálogo sincronizado. Tu contenido ya está disponible en VideoTV.';
+    } else {
+        uploadStage.value = 'error';
+        stageMessage.value = 'La subida a R2 terminó, pero falló la sincronización automática. Intenta sincronizar manualmente.';
+    }
+}
+
+async function fetchAdminCatalog() {
+    loadingCatalog.value = true;
+    try {
+        const { data } = await api.get('/admin/media/catalog');
+        catalogItems.value = data.data || [];
+        counts.movies = data.counts?.movies ?? 0;
+        counts.series = data.counts?.series ?? 0;
+        counts.total = data.counts?.total ?? catalogItems.value.length;
+    } catch (error) {
+        if (error.response?.status === 403) {
+            DarkSwal.fire('Acceso restringido', 'Solo las cuentas administradoras pueden acceder a este módulo.', 'warning');
+            router.push('/browse');
+        }
+    } finally {
+        loadingCatalog.value = false;
+    }
+}
+
+async function handleSyncCatalog(refreshJellyfin = true) {
+    syncingCatalog.value = true;
+    try {
+        const { data } = await api.post('/admin/media/sync-catalog', {
+            refresh_jellyfin: refreshJellyfin,
+        });
+        catalogItems.value = data.data || [];
+        counts.movies = data.counts?.movies ?? 0;
+        counts.series = data.counts?.series ?? 0;
+        counts.total = data.counts?.total ?? catalogItems.value.length;
+        Toast.fire({
+            icon: 'success',
+            title: `Catálogo sincronizado (${counts.total} títulos)`,
+        });
+        return true;
+    } catch (error) {
+        const msg = error.response?.data?.message || 'No se pudo sincronizar el catálogo con Jellyfin.';
+        Toast.fire({ icon: 'error', title: msg });
+        return false;
+    } finally {
+        syncingCatalog.value = false;
+    }
+}
+
+async function confirmRemoveItem(item) {
+    const result = await DarkSwal.fire({
+        title: `¿Quitar "${item.title}" del catálogo local?`,
+        text: 'Esto elimina el registro de VideoTV (PostgreSQL), sin borrar el archivo de Cloudflare R2.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, quitar',
+        cancelButtonText: 'Cancelar',
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+        await api.delete(`/admin/media/catalog/${item.jellyfin_item_id}`);
+        catalogItems.value = catalogItems.value.filter((i) => i.jellyfin_item_id !== item.jellyfin_item_id);
+        if (item.type === 'Series') {
+            counts.series = Math.max(0, counts.series - 1);
+        } else {
+            counts.movies = Math.max(0, counts.movies - 1);
+        }
+        counts.total = counts.movies + counts.series;
+        Toast.fire({ icon: 'info', title: 'Registro eliminado del catálogo local' });
+    } catch {
+        DarkSwal.fire('Error', 'No se pudo eliminar el registro.', 'error');
+    }
+}
+
+onMounted(async () => {
+    await authStore.ensureAuthenticated();
+    if (!authStore.user?.is_admin) {
+        router.replace('/browse');
+        return;
+    }
+    await fetchAdminCatalog();
+});
+
+onBeforeUnmount(() => {
+    stopCountdown();
+    cancelUpload();
+});
+</script>

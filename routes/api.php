@@ -45,7 +45,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Administración y Carga de Medios a Cloudflare R2 (skill cloud-storage-rclone)
     Route::prefix('admin/media')->middleware('can:manage-media')->group(function () {
+        Route::get('/catalog', [AdminMediaUploadController::class, 'catalog']);
+        Route::delete('/catalog/{itemId}', [AdminMediaUploadController::class, 'destroyCatalogItem']);
         Route::post('/presigned-upload-url', [AdminMediaUploadController::class, 'generatePresignedUrl']);
         Route::post('/notify-upload-complete', [AdminMediaUploadController::class, 'notifyUploadComplete']);
+        Route::post('/sync-catalog', [AdminMediaUploadController::class, 'syncCatalog']);
     });
 });

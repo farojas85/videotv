@@ -3,6 +3,7 @@ import LoginView from '@/views/LoginView.vue';
 import ProfilesView from '@/views/ProfilesView.vue';
 import HomeView from '@/views/HomeView.vue';
 import PlayerView from '@/views/PlayerView.vue';
+import AdminUploadView from '@/views/AdminUploadView.vue';
 
 const routes = [
     {
@@ -30,6 +31,12 @@ const routes = [
         component: PlayerView,
         props: true,
     },
+    {
+        path: '/admin/upload',
+        name: 'admin-upload',
+        component: AdminUploadView,
+        meta: { requiresAdmin: true },
+    },
 ];
 
 const router = createRouter({
@@ -49,6 +56,17 @@ router.beforeEach((to) => {
 
     if (to.name === 'login' && hasToken) {
         return { name: 'profiles' };
+    }
+
+    if (to.meta?.requiresAdmin) {
+        try {
+            const user = JSON.parse(localStorage.getItem('videotv_user') || 'null');
+            if (!user?.is_admin) {
+                return { name: 'browse' };
+            }
+        } catch {
+            return { name: 'browse' };
+        }
     }
 
     return true;

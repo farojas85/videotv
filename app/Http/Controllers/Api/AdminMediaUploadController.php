@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\MediaCatalog;
 use App\Services\JellyfinClientService;
 use Aws\S3\S3Client;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -41,6 +43,8 @@ class AdminMediaUploadController extends Controller
             'season' => ['required_if:type,show,Series', 'nullable', 'integer', 'min:0', 'max:99'],
             'episode' => ['required_if:type,show,Series', 'nullable', 'integer', 'min:1', 'max:999'],
             'episode_title' => ['nullable', 'string', 'max:255'],
+            // Idioma opcional para subtítulos externos (.srt / .vtt)
+            'subtitle_language' => ['nullable', 'string', 'regex:/^[a-zA-Z]{2,3}$/'],
         ]);
 
         $normalizedType = strtolower($validated['type']) === 'series' || strtolower($validated['type']) === 'show'
@@ -50,18 +54,26 @@ class AdminMediaUploadController extends Controller
         // Sanitizar título eliminando caracteres no válidos para rutas de archivos
         $sanitizedTitle = (string) preg_replace('/[\/\\\\:*?"<>|]/', '', trim($validated['title']));
         $year = $validated['year'];
-        $extension = pathinfo($validated['filename'], PATHINFO_EXTENSION) ?: 'mkv';
+        $extension = strtolower(pathinfo($validated['filename'], PATHINFO_EXTENSION) ?: 'mkv');
         $contentType = $validated['content_type'] ?? $this->detectMimeType($extension);
         $expiresMinutes = (int) ($validated['expires_in_minutes'] ?? 30);
+        $isSubtitle = in_array($extension, ['srt', 'vtt'], true);
+        $subtitleSuffix = $isSubtitle && ! empty($validated['subtitle_language'])
+            ? '.'.strtolower($validated['subtitle_language'])
+            : '';
 
         // Construir la ruta de destino según las especificaciones de Jellyfin y Rclone
         if ($normalizedType === 'movie') {
-            // Estructura: movies/Nombre (Año)/Nombre (Año).ext
+            // Estructura: movies/Nombre (Año)/Nombre (Año).ext (o Nombre (Año).es.srt)
             $folderName = "{$sanitizedTitle} ({$year})";
-            $cleanFileName = pathinfo($validated['filename'], PATHINFO_FILENAME);
-            $finalFileName = Str::contains($cleanFileName, "({$year})")
-                ? "{$cleanFileName}.{$extension}"
-                : "{$folderName}.{$extension}";
+            if ($isSubtitle) {
+                $finalFileName = "{$folderName}{$subtitleSuffix}.{$extension}";
+            } else {
+                $cleanFileName = pathinfo($validated['filename'], PATHINFO_FILENAME);
+                $finalFileName = Str::contains($cleanFileName, "({$year})")
+                    ? "{$cleanFileName}.{$extension}"
+                    : "{$folderName}.{$extension}";
+            }
 
             $targetPath = "movies/{$folderName}/{$finalFileName}";
         } else {
@@ -73,7 +85,7 @@ class AdminMediaUploadController extends Controller
 
             $epCode = "S{$seasonNumber}E{$episodeNumber}";
             $episodeTitle = ! empty($validated['episode_title']) ? ' - '.trim($validated['episode_title']) : '';
-            $finalFileName = "{$sanitizedTitle} - {$epCode}{$episodeTitle}.{$extension}";
+            $finalFileName = "{$sanitizedTitle} - {$epCode}{$episodeTitle}{$subtitleSuffix}.{$extension}";
 
             $targetPath = "shows/{$folderName}/{$seasonFolder}/{$finalFileName}";
         }
@@ -174,6 +186,103 @@ class AdminMediaUploadController extends Controller
             'message' => 'Carga confirmada. Se solicitó la actualización de la biblioteca a Jellyfin.',
             'target_path' => $targetPath,
             'jellyfin_refresh_dispatched' => $jellyfinRefreshed,
+        ]);
+    }
+
+    /**
+     * Lista el catálogo actual sincronizado en PostgreSQL con métricas para el panel admin.
+     *
+     * GET /api/admin/media/catalog
+     */
+    public function catalog(): JsonResponse
+    {
+        $items = MediaCatalog::orderByDesc('synced_at')
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get();
+
+        $moviesCount = MediaCatalog::where('type', 'Movie')->count();
+        $seriesCount = MediaCatalog::where('type', 'Series')->count();
+
+        return response()->json([
+            'status' => 'success',
+            'counts' => [
+                'movies' => $moviesCount,
+                'series' => $seriesCount,
+                'total' => $moviesCount + $seriesCount,
+            ],
+            'data' => $items,
+        ]);
+    }
+
+    /**
+     * Ejecuta el escaneo opcional de Jellyfin y sincroniza el catálogo hacia PostgreSQL.
+     *
+     * POST /api/admin/media/sync-catalog
+     */
+    public function syncCatalog(Request $request): JsonResponse
+    {
+        $refreshJellyfin = $request->boolean('refresh_jellyfin', false);
+        $jellyfinRefreshed = false;
+
+        if ($refreshJellyfin) {
+            $jellyfinRefreshed = $this->jellyfin->refreshLibrary();
+        }
+
+        $exitCode = Artisan::call('videotv:sync-catalog', [
+            '--force' => $request->boolean('force', false),
+        ]);
+
+        $output = trim(Artisan::output());
+
+        if ($exitCode !== 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'No se pudo completar la sincronización con Jellyfin.',
+                'jellyfin_refresh_dispatched' => $jellyfinRefreshed,
+                'output' => $output,
+            ], 502);
+        }
+
+        $moviesCount = MediaCatalog::where('type', 'Movie')->count();
+        $seriesCount = MediaCatalog::where('type', 'Series')->count();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Catálogo sincronizado correctamente desde Jellyfin.',
+            'jellyfin_refresh_dispatched' => $jellyfinRefreshed,
+            'counts' => [
+                'movies' => $moviesCount,
+                'series' => $seriesCount,
+                'total' => $moviesCount + $seriesCount,
+            ],
+            'output' => $output,
+            'data' => MediaCatalog::orderByDesc('synced_at')->limit(100)->get(),
+        ]);
+    }
+
+    /**
+     * Elimina un registro de la tabla local media_catalog (PostgreSQL).
+     *
+     * DELETE /api/admin/media/catalog/{itemId}
+     */
+    public function destroyCatalogItem(string $itemId): JsonResponse
+    {
+        $item = MediaCatalog::where('jellyfin_item_id', $itemId)->first();
+
+        if (! $item) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'El contenido indicado no existe en el catálogo local.',
+            ], 404);
+        }
+
+        $title = $item->title;
+        $item->delete();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Se eliminó \"{$title}\" del catálogo local.",
         ]);
     }
 

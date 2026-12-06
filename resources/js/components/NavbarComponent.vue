@@ -75,6 +75,17 @@
                 </div>
             </div>
 
+            <!-- Botón de carga directa a R2 solo visible para Administradores -->
+            <router-link
+                v-if="authStore.user?.is_admin"
+                to="/admin/upload"
+                class="btn btn-sm btn-videotv-red d-none d-md-inline-flex align-items-center gap-2 px-3"
+                title="Subir películas o series a Cloudflare R2"
+            >
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <span>Subir video</span>
+            </router-link>
+
             <!-- Badge Kids si el perfil activo es infantil -->
             <span
                 v-if="authStore.activeProfile?.is_kids"
@@ -127,6 +138,12 @@
                         </a>
                     </li>
                     <li><hr class="dropdown-divider border-secondary border-opacity-25" /></li>
+                    <li v-if="authStore.user?.is_admin">
+                        <router-link to="/admin/upload" class="dropdown-item py-2 small text-warning">
+                            <i class="fa-solid fa-cloud-arrow-up me-2"></i>
+                            Subir videos (Admin R2)
+                        </router-link>
+                    </li>
                     <li>
                         <router-link to="/profiles" class="dropdown-item py-2 small">
                             <i class="fa-solid fa-users-gear me-2 text-secondary"></i>
