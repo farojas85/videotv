@@ -446,15 +446,14 @@ async function initializePlayer(itemId) {
         }
 
         const primaryManifestUrl = details.stream?.hls_manifest_url;
-        const fallbackManifestUrl =
-            details.stream?.fallback_hls_url ||
-            'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+        const directStreamUrl = details.stream?.direct_stream_url || null;
+        const fallbackManifestUrl = details.stream?.fallback_hls_url || null;
         const resumeSeconds =
             details.progress && !details.progress.completed
                 ? details.progress.position_seconds
                 : 0;
 
-        attachHlsStream(primaryManifestUrl, fallbackManifestUrl, resumeSeconds);
+        attachHlsStream(primaryManifestUrl, directStreamUrl, fallbackManifestUrl, resumeSeconds);
     } catch {
         Toast.fire({
             icon: 'error',
@@ -465,16 +464,34 @@ async function initializePlayer(itemId) {
     }
 }
 
-function attachHlsStream(manifestUrl, fallbackUrl, resumeSeconds = 0) {
+function playDirectSource(video, url, resumeSeconds = 0) {
+    destroyHls();
+    video.src = url;
+    video.load();
+    video.addEventListener(
+        'loadedmetadata',
+        () => {
+            if (resumeSeconds > 0) {
+                video.currentTime = resumeSeconds;
+            }
+            video.play().catch(() => {
+                isPlaying.value = false;
+            });
+        },
+        { once: true }
+    );
+}
+
+function attachHlsStream(manifestUrl, directStreamUrl = null, fallbackUrl = null, resumeSeconds = 0) {
     const video = videoRef.value;
     if (!video) return;
 
     let usingFallback = false;
 
-    if (Hls.isSupported()) {
+    if (Hls.isSupported() && manifestUrl) {
         hlsInstance = new Hls({
             enableWorker: true,
-            lowLatencyMode: true,
+            lowLatencyMode: false,
         });
 
         hlsInstance.loadSource(manifestUrl);
@@ -493,26 +510,31 @@ function attachHlsStream(manifestUrl, fallbackUrl, resumeSeconds = 0) {
             });
         });
 
-        // Si el servidor Jellyfin local (puerto 8096) no está activo, usar stream HLS de respaldo para reproducción real
         hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
-            if (data.fatal && !usingFallback && fallbackUrl) {
+            if (!data.fatal) return;
+
+            if (!usingFallback && directStreamUrl) {
+                usingFallback = true;
+                playDirectSource(video, directStreamUrl, resumeSeconds);
+                return;
+            }
+
+            if (!usingFallback && fallbackUrl) {
                 usingFallback = true;
                 hlsInstance.loadSource(fallbackUrl);
                 hlsInstance.startLoad();
+                return;
             }
+
+            Toast.fire({
+                icon: 'error',
+                title: 'No se pudo reproducir el video desde Jellyfin',
+            });
         });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = fallbackUrl || manifestUrl;
-        video.addEventListener(
-            'loadedmetadata',
-            () => {
-                if (resumeSeconds > 0) {
-                    video.currentTime = resumeSeconds;
-                }
-                video.play().catch(() => {});
-            },
-            { once: true }
-        );
+    } else if (video.canPlayType('application/vnd.apple.mpegurl') && manifestUrl) {
+        playDirectSource(video, manifestUrl, resumeSeconds);
+    } else if (directStreamUrl) {
+        playDirectSource(video, directStreamUrl, resumeSeconds);
     }
 }
 

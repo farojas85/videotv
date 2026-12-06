@@ -178,6 +178,8 @@ class JellyfinAndStreamTest extends TestCase
 
         $stream = $response->json('data.stream');
         $this->assertStringContainsString('master.m3u8', $stream['hls_manifest_url']);
+        $this->assertStringContainsString('DeviceId=', $stream['hls_manifest_url']);
+        $this->assertStringContainsString('/Videos/'.$this->movie->jellyfin_item_id.'/stream', $stream['direct_stream_url']);
         $this->assertCount(1, $stream['audio_tracks']);
         $this->assertCount(1, $stream['subtitle_tracks']);
     }

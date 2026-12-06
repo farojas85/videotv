@@ -286,16 +286,40 @@ class JellyfinClientService
     {
         $defaultParams = [
             'MediaSourceId' => $itemId,
+            'DeviceId' => $this->deviceId,
             'VideoCodec' => 'h264',
             'AudioCodec' => 'aac',
+            'VideoBitrate' => 8000000,
+            'AudioBitrate' => 192000,
+            'MaxAudioChannels' => 2,
             'TranscodingMaxAudioChannels' => 2,
             'SegmentContainer' => 'ts',
+            'MinSegments' => 1,
+            'BreakOnNonKeyFrames' => 'true',
+            'AllowVideoStreamCopy' => 'true',
+            'AllowAudioStreamCopy' => 'true',
             'api_key' => $this->apiKey,
         ];
 
         $query = http_build_query(array_merge($defaultParams, $params));
 
         return "{$this->baseUrl}/Videos/{$itemId}/master.m3u8?{$query}";
+    }
+
+    /**
+     * Construye la URL de reproducción directa (Direct Play) para contenedores compatibles (MP4/WebM).
+     * GET /Videos/{itemId}/stream
+     */
+    public function getDirectStreamUrl(string $itemId, ?string $mediaSourceId = null): string
+    {
+        $query = http_build_query([
+            'static' => 'true',
+            'MediaSourceId' => $mediaSourceId ?: $itemId,
+            'DeviceId' => $this->deviceId,
+            'api_key' => $this->apiKey,
+        ]);
+
+        return "{$this->baseUrl}/Videos/{$itemId}/stream?{$query}";
     }
 
     /**

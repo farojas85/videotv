@@ -233,15 +233,29 @@ class StreamController extends Controller
             }
         }
 
-        // Construir URL del manifiesto maestro HLS
-        $hlsManifestUrl = $this->jellyfin->getMasterPlaylistUrl($itemId, [
-            'PlaySessionId' => $playSessionId,
-            'MediaSourceId' => $primarySource['Id'] ?? $itemId,
-        ]);
+        // Construir URL del manifiesto maestro HLS (priorizando TranscodingUrl de Jellyfin si existe)
+        $mediaSourceId = $primarySource['Id'] ?? $itemId;
+        if (! empty($primarySource['TranscodingUrl'])) {
+            $transcodingPath = $primarySource['TranscodingUrl'];
+            $hlsManifestUrl = str_starts_with($transcodingPath, 'http')
+                ? $transcodingPath
+                : config('jellyfin.url').$transcodingPath;
+            if (! str_contains($hlsManifestUrl, 'api_key=')) {
+                $separator = str_contains($hlsManifestUrl, '?') ? '&' : '?';
+                $hlsManifestUrl .= $separator.'api_key='.urlencode((string) config('jellyfin.api_key'));
+            }
+        } else {
+            $hlsManifestUrl = $this->jellyfin->getMasterPlaylistUrl($itemId, [
+                'PlaySessionId' => $playSessionId,
+                'MediaSourceId' => $mediaSourceId,
+            ]);
+        }
 
-        // URL HLS de respaldo en caso de entorno demo o servidor Jellyfin apagado
-        $fallbackHlsUrl = $media->metadata['DemoHlsUrl']
-            ?? 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
+        // URL directa de Jellyfin (Direct Play sin transcodificación para MP4/WebM)
+        $directStreamUrl = $this->jellyfin->getDirectStreamUrl($itemId, $mediaSourceId);
+
+        // Solo usar URL demo si el ítem es explícitamente un ítem semilla demo
+        $fallbackHlsUrl = $media->metadata['DemoHlsUrl'] ?? null;
 
         // Obtener progreso previo para este perfil si existe
         $watchProgress = null;
@@ -279,6 +293,7 @@ class StreamController extends Controller
                 'in_my_list' => $inMyList,
                 'stream' => [
                     'hls_manifest_url' => $hlsManifestUrl,
+                    'direct_stream_url' => $directStreamUrl,
                     'fallback_hls_url' => $fallbackHlsUrl,
                     'play_session_id' => $playSessionId,
                     'container' => $primarySource['Container'] ?? 'mkv',
